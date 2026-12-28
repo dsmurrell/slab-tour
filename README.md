@@ -1,0 +1,46 @@
+# Slab Tour
+
+A bodyboarding game for the browser. Ride waves, learn moves, upgrade your board, and work your way from a
+beach-break qualifier to the world tour title.
+
+## Run it
+
+```sh
+npm install
+npm run dev      # http://127.0.0.1:5211
+npm run build    # production build in dist/
+npm run preview  # serve the build on http://127.0.0.1:5212
+npm test         # simulation and career tests
+```
+
+## Controls
+
+| | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Steer | WASD or arrows | Left stick | Left stick |
+| Spin | J or Z | X | Spin |
+| Roll | K or X | B | Roll |
+| Flip | L or C | Y | Flip |
+| Pop off the lip | Space | A | Pop |
+| Stall (invert in the air) | Shift | Triggers | Stall |
+| Kick out | Q or Backspace | | |
+| Pause | Esc or P | Start | Pause |
+
+Point the stick where you want to go. Drop down the face for speed, turn off the bottom, and drive up into the
+lip to launch. Start a trick early in the air so it finishes before you land. On hollow waves, stall to let
+the barrel catch you, then run for the exit.
+
+## How it is built
+
+- `src/sim`: the game itself, with no rendering. Waves, rider physics, moves, judging, the bot rider, spots,
+  gear, rivals and the career. It runs at a fixed 120 steps a second and gives the same result for the same seed.
+- `src/render`: three.js scenes. The wave mesh, sky, rider, spray, and the walk-around beach.
+- `src/ui`: menus, HUD and touch controls in plain DOM and CSS.
+- `src/audio`: all sound is synthesised with Web Audio. There are no audio files.
+- `tools`: headless helpers. Run one with `sh tools/ts.sh tools/<name>.ts`.
+  - `lab.ts <spot|all> [rides] [skill]`: bot rides and score spread per spot.
+  - `noob.ts`: what happens to players who barely steer.
+  - `season.ts par`, then `season.ts <skill> <careers> <seasons> <spend|none|max>`: tour difficulty.
+  - `shot.mjs`, `hubshot.mjs`, `hubplay.mjs`, `uishot.mjs`, `listen.mjs`: screenshots, scripted play-throughs of every screen and audio measurements (they need the dev server running).
+
+After a change to scoring, run `season.ts par` and paste the `par` line into `RIVAL_CAL` in `src/sim/rivals.ts`.

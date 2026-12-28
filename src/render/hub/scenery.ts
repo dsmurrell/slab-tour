@@ -1,0 +1,64 @@
+// What makes each coast itself: plants round the beach, and a headland standing in the sea.
+import * as THREE from 'three';
+import { Kit, rng } from './kit';
+import { ground, vn, SHORE, type Blot, type Pal } from './shore';
+import type { Box } from './places';
+import type { Look } from '../looks';
+import { clamp, lerp, sstep, TAU } from '../../sim/math';
+
+export function palm(k: Kit, x: number, z: number, h: number, pal: Pal, lean = 0.5) {
+  const y0 = ground(x, z, pal.rise), a = rng.next() * TAU, lx = Math.cos(a) * lean * h * 0.3, lz = Math.sin(a) * lean * h * 0.3, W = (y: number) => Math.pow(clamp((y) / h), 2) * 0.16;
+  k.push(x, y0, z); const n = 7, P = (t: number): [number, number, number] => [lx * t * t, h * t - 0.2, lz * t * t];
+  for (let i = 0; i < n; i++) { const p = P(i / n), q = P((i + 1) / n), d = new THREE.Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]), l = d.length(), g = new THREE.CylinderGeometry(lerp(0.17, 0.1, (i + 1) / n), lerp(0.2, 0.12, i / n), l * 1.04, 7); g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(1, 1, 1))); k.add(g, i % 2 ? 0x8f7352 : 0xa1835e, null, { sway: (_x, y) => [W(y), 0] }); }
+  const [tx, ty, tz] = P(1); for (let i = 0; i < 3; i++) { const u = i * 2.1; const g = new THREE.IcosahedronGeometry(0.15, 1); g.translate(tx + Math.cos(u) * 0.2, ty - 0.12, tz + Math.sin(u) * 0.2); k.add(g, 0x6a4a2c, null, { sway: () => [0.16, 0] }); }
+  const fr = 11; for (let i = 0; i < fr; i++) { const u = i / fr * TAU + rng.next() * 0.35, len = h * 0.42 * (0.85 + rng.next() * 0.3), up = 0.35 + rng.next() * 0.55, ca = Math.cos(u), sa = Math.sin(u), seg = 6, tri: number[] = [];
+    const M = (t: number): [number, number, number] => [tx + ca * len * t * (1 - 0.12 * t), ty + up * len * t * 0.85 - len * 1.05 * t * t * (0.55 + up * 0.5), tz + sa * len * t * (1 - 0.12 * t)], w = (t: number) => 0.30 * h / 6 * Math.sin(Math.min(1, t * 1.25 + 0.12) * Math.PI * 0.86) + 0.02;
+    for (let s = 0; s < seg; s++) { const t0 = s / seg, t1 = (s + 1) / seg, p = M(t0), q = M(t1), a0 = w(t0), a1 = w(t1); for (const sd of [-1, 1]) { const e0 = [p[0] - sa * a0 * sd, p[1] - a0 * 0.55, p[2] + ca * a0 * sd], e1 = [q[0] - sa * a1 * sd, q[1] - a1 * 0.55, q[2] + ca * a1 * sd]; tri.push(...p, ...e0, ...q, ...q, ...e0, e1[0] - ca * 0.1, e1[1], e1[2] - sa * 0.1); } }
+    k.tris(tri, i % 3 ? pal.leaf : pal.grass, (X, Y, Z) => [0.16 + 0.2 * Math.hypot(X - tx, Z - tz) / len, 0], 0.28); }
+  k.pop();
+}
+export function tuft(k: Kit, x: number, z: number, s: number, c: number, pal: Pal, blades = 9) {
+  k.push(x, ground(x, z, pal.rise), z); const tri: number[] = []; for (let i = 0; i < blades; i++) { const a = rng.next() * TAU, r = rng.next() * 0.22 * s, h = s * (0.5 + rng.next() * 0.55), l = 0.28 * s * (0.4 + rng.next()), x0 = Math.cos(a) * r, z0 = Math.sin(a) * r, w = 0.035 * s + 0.015; tri.push(x0 - Math.sin(a) * w, -0.05, z0 + Math.cos(a) * w, x0 + Math.sin(a) * w, -0.05, z0 - Math.cos(a) * w, x0 + Math.cos(a) * l, h, z0 + Math.sin(a) * l); } k.tris(tri, c, (_x, y) => [Math.max(0, y) * 0.22, 0], 0.35); k.pop();
+}
+const bush = (k: Kit, x: number, z: number, s: number, c: number, pal: Pal) => { k.push(x, ground(x, z, pal.rise), z); for (let i = 0; i < 4; i++) { const a = rng.next() * TAU; k.rock(s * (0.45 + rng.next() * 0.3), Math.cos(a) * s * 0.55, s * (0.25 + rng.next() * 0.2), Math.sin(a) * s * 0.45, c, 0.8); } k.pop(); };
+const cactus = (k: Kit, x: number, z: number, h: number, pal: Pal) => { k.push(x, ground(x, z, pal.rise), z, rng.next() * 1.2 - 0.6); const c = 0x5f8a4e; k.cyl(0.19, 0.23, h, 0, h / 2, 0, c); k.ball(0.19, 0, h, 0, c); for (const s of [-1, 1]) { const y = h * (0.42 + rng.next() * 0.2), t = h * 0.3; k.rod([0, y, 0], [s * 0.55, y + 0.08, 0], 0.12, c, 7); k.rod([s * 0.55, y, 0], [s * 0.55, y + t, 0], 0.13, c, 7); k.ball(0.13, s * 0.55, y + t, 0, c); } k.pop(); };
+
+/** A lump of land as a coloured height grid. f returns height; colour comes from slope and height. */
+function land(k: Kit, cx: number, cz: number, rx: number, rz: number, f: (r: number, x: number, z: number) => number, color: (h: number, steep: number, x: number, z: number) => number, n = 34) {
+  const H: number[] = [], P: [number, number][] = []; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const u = i / n * 2 - 1, v = j / n * 2 - 1, x = cx + u * rx + (vn(i * 1.7, j * 1.7) - 0.5) * rx * 0.05, z = cz + v * rz + (vn(j * 1.9, i * 1.3) - 0.5) * rz * 0.05, r = Math.hypot(u, v) + (vn(u * 3 + cx, v * 3 + cz) - 0.5) * 0.4; P.push([x, z]); H.push(r > 0.985 || i === 0 || j === 0 || i === n || j === n ? -2.5 : f(r, x, z)); }
+  const a0 = k.ao; k.ao = 0; const one = (a: number, b: number, c: number) => { const y = (H[a] + H[b] + H[c]) / 3; if (y < -2) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([P[a][0], H[a], P[a][1], P[b][0], H[b], P[b][1], P[c][0], H[c], P[c][1]], 3)); const e1 = new THREE.Vector3(P[b][0] - P[a][0], H[b] - H[a], P[b][1] - P[a][1]), e2 = new THREE.Vector3(P[c][0] - P[a][0], H[c] - H[a], P[c][1] - P[a][1]), nn = e1.cross(e2).normalize(); k.add(g, color(y, 1 - Math.abs(nn.y), P[a][0], P[a][1]), null, { vary: 0.13 }); };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; if ((i + j) % 2) { one(a, b, a + 1); one(a + 1, b, b + 1); } else { one(a, b, b + 1); one(a, b + 1, a + 1); } }
+  k.ao = a0;
+}
+const ridge = (x: number, z: number) => 1 - Math.abs(vn(x, z) * 2 - 1);
+
+/** Near plants go in `near` (casts shadows); land in the distance in `far`. */
+export function buildScenery(near: Kit, far: Kit, look: Look, pal: Pal, dir: number, boxes: Box[], blots: Blot[]) {
+  const kind = look.landKind, side = dir, G = (x: number, z: number) => ground(x, z, pal.rise), solid = (x: number, z: number, r: number, k = 0.3) => { boxes.push({ x, z, hw: r, hd: r, c: 1, s: 0 }); blots.push({ x, z, r: r + 1, k }); };
+  const strata = (h: number, steep: number, x: number) => steep < 0.3 && h > 5 ? pal.top : Math.sin(h * 1.9 + vn(x * 0.1, 0) * 3) > 0.1 ? pal.rock : pal.rock2;
+  // main headland, on the side the waves peel from
+  if (kind === 'cliff') { land(far, side * 74, -72, 46, 42, (r, x, z) => 15 * sstep(0.95, 0.72, r) * (0.8 + 0.35 * vn(x * 0.07, z * 0.07)) + ridge(x * 0.16, z * 0.16) * 2.4 - 1.2, strata, 60); land(far, side * 30, -92, 6, 5, r => 9 * sstep(1, 0.55, r) - 1.5, strata, 12); land(far, -side * 128, -150, 60, 40, (r, x, z) => 15 * sstep(1, 0.7, r) + 2 * ridge(x * 0.1, z * 0.1) - 2, strata, 26); }
+  else if (kind === 'peaks') {
+    const jungle = (h: number, st: number, x: number, z: number) => h < 0.9 ? pal.rock2 : st > 0.62 && h > 6 ? pal.rock : vn(x * 0.25, z * 0.25) > 0.5 ? pal.top : pal.leaf, spires = (hh: number) => (r: number, x: number, z: number) => hh * Math.pow(clamp(1 - r), 0.85) * (0.35 + 0.9 * Math.pow(ridge(x * 0.035 + 3, z * 0.035), 2)) + ridge(x * 0.12, z * 0.12) * 1.8 * sstep(1, 0.8, r) - 0.8;
+    land(far, side * 92, -98, 62, 46, spires(38), jungle, 58); land(far, -side * 170, -210, 95, 60, spires(52), jungle, 40); }
+  else if (kind === 'desert') { const mesa = (hh: number) => (r: number, x: number, z: number) => { const q = clamp((1 - r) * 2.1 + (vn(x * 0.08, z * 0.08) - 0.5) * 0.4) * 3, s = Math.floor(q); return hh * (s + sstep(0.62, 0.95, q - s)) / 3 + vn(x * 0.3, z * 0.3) * 0.8 - 0.8; }, band = (h: number, st: number) => st < 0.25 ? pal.top : [0xb5653c, 0xd99a62, 0x9c5236, 0xe0b078][Math.floor(h * 0.75) & 3];
+    land(far, side * 76, -78, 48, 40, mesa(16), band, 58); land(far, -side * 120, -165, 58, 36, mesa(17), band, 30); }
+  else if (kind === 'jetty') { // boulder jetty running out from the beach, with a light on the end, and a pier across the bay
+    for (let i = 0; i < 120; i++) { const t = i / 120, x = side * (25 + t * 5 + (rng.next() - 0.5) * 5.5), z = SHORE + 5 - t * 62 + (rng.next() - 0.5) * 2; far.push(x, 0, z); far.rock(1.0 + rng.next() * 0.9, 0, 0.15 + rng.next() * 1.1 - Math.abs(x - side * (25 + t * 5)) * 0.25, 0, rng.next() > 0.5 ? pal.rock : pal.rock2, 0.75); far.pop(); }
+    far.push(side * 30, 1, -70); far.cyl(0.8, 1.1, 4.2, 0, 1.6, 0, 0xf2ead8); far.cyl(0.82, 0.86, 0.9, 0, 2.2, 0, 0xd8372f); far.cyl(0.55, 0.55, 0.9, 0, 4.1, 0, 0xffe08a); far.cyl(0.05, 0.85, 0.6, 0, 4.8, 0, 0xd8372f); far.pop();
+    for (let i = 0; i < 26; i++) { const x = -side * (44 + i * 0.6), z = -20 - i * 4.6; far.push(x, 0, z); for (const s of [-1.6, 1.6]) far.cyl(0.18, 0.2, 7, s, 0.4, 0, 0x4a3a3a); far.box(4.2, 0.35, 4.7, 0, 4, 0, 0x6a5148); for (const s of [-2, 2]) far.box(0.08, 0.08, 4.7, s, 5, 0, 0x5a453f); if (i === 23) { far.box(5, 2.8, 7, 0, 5.6, 0, 0xd9c2a8); far.prism([[-3.2, 0], [0, 1.7], [3.2, 0]], 7.6, 0, 7, 0, 0x9c4a42); } far.pop(); }
+    land(far, side * 150, -230, 90, 40, (r, x, z) => 20 * clamp(1 - r) * (0.6 + ridge(x * 0.03, z * 0.03) * 0.6) - 0.6, () => 0x5d4a62, 26); }
+  else if (kind === 'palms') { land(far, side * 120, -128, 82, 48, (r, x, z) => 30 * Math.pow(clamp(1 - r), 0.8) * (0.4 + 0.75 * ridge(x * 0.03, z * 0.05)) - 0.8, (h, st, x, z) => h < 1 ? pal.rock2 : st > 0.55 ? pal.rock : vn(x * 0.2, z * 0.2) > 0.5 ? pal.top : pal.leaf, 44); for (let i = 0; i < 26; i++) { const x = side * (30 + rng.next() * 12), z = SHORE + 3 - rng.next() * 26; far.push(x, 0, z); far.rock(0.9 + rng.next() * 1.3, 0, 0.1, 0, pal.rock, 0.6); far.pop(); } }
+  else { const dune = (hh: number) => (r: number, x: number, z: number) => hh * sstep(1, 0.35, r) * (0.55 + 0.6 * vn(x * 0.06, z * 0.09)) - 0.7, c = (h: number, st: number, x: number, z: number) => h > 1.9 + vn(x * 0.2, z * 0.2) * 2.2 ? (vn(x * 0.3 + 9, z * 0.3) > 0.45 ? pal.grass : pal.top) : pal.sand; land(far, side * 84, -72, 52, 32, dune(11), c, 42); land(far, -side * 130, -170, 70, 34, dune(13), c, 28); far.push(side * 74, 9, -74); far.cyl(0.9, 1.4, 8, 0, 2.5, 0, 0xfaf5e8); far.cyl(1.1, 1.18, 1.6, 0, 2.6, 0, 0xe2452f); far.cyl(0.7, 0.7, 1.3, 0, 7.1, 0, 0xffe9a8); far.cyl(0.1, 1.1, 0.9, 0, 8.2, 0, 0xe2452f); far.pop(); }
+
+  // plants: thick at both ends and along the inland edge, never where they would hide the player
+  const edge = (n: number, f: (x: number, z: number) => void) => { for (let i = 0; i < n; i++) { const s = rng.next() < 0.5 ? -1 : 1; f(s * (22 + rng.next() * rng.next() * 26), SHORE + 6 + rng.next() * 21); } };
+  const dry = kind === 'desert', palms = kind === 'palms' || kind === 'peaks';
+  edge(dry ? 60 : 190, (x, z) => tuft(near, x, z, 0.5 + rng.next() * 0.65, rng.next() > 0.45 ? pal.grass : pal.grass2, pal)); for (let i = 0; i < 70; i++) tuft(near, -26 + rng.next() * 52, 12.2 + rng.next() * 3.5, 0.3 + rng.next() * 0.25, rng.next() > 0.5 ? pal.grass : pal.grass2, pal);
+  if (!dry) edge(palms ? 30 : 16, (x, z) => bush(near, x, z, 0.6 + rng.next() * 0.7, rng.next() > 0.5 ? pal.leaf : pal.top, pal));
+  // a post-and-rope fence keeps feet off the dunes
+  for (const s of [-1, 1]) { let px = 0, pz = 0, py = 0; for (let i = 0; i < 8; i++) { const x = s * (21.4 + Math.sin(i * 0.9) * 0.4), z = SHORE + 5.5 + i * 2.1, y = G(x, z); near.push(x, y, z); near.cyl(0.06, 0.07, 1.25, 0, 0.42, 0, 0x8a6a48, [0, 0, (rng.next() - 0.5) * 0.12], 6); near.pop(); if (i) { near.rod([px, py + 0.85, pz], [(px + x) / 2, (py + y) / 2 + 0.68, (pz + z) / 2], 0.018, 0xd9c9a4, 4); near.rod([(px + x) / 2, (py + y) / 2 + 0.68, (pz + z) / 2], [x, y + 0.85, z], 0.018, 0xd9c9a4, 4); } px = x; pz = z; py = y; } }
+  if (palms) { for (const [x, z, h] of [[-19.3, -3.6, 6.4], [-12.4, -6.9, 5.4], [18.9, -2.6, 6.2], [-23.6, 0.5, 6.8], [23.5, -5, 7], [24.5, 3, 6], [-26, -5.5, 6.2], [28, -2, 7.2], [-30, 3, 7], [9.7, -10.2, 4.8], [33, -5, 6.5], [-34, -4, 6.6]] as const) { palm(near, x, z, h, pal, 0.5 + rng.next() * 0.5); solid(x, z, 0.25, 0.35); } }
+  else if (kind === 'cliff' || kind === 'jetty') { for (let i = 0; i < 16; i++) { const s = i % 2 ? 1 : -1, x = s * (20.8 + rng.next() * 8), z = SHORE + 1 + rng.next() * 9, r = 0.4 + rng.next() * 0.8; near.push(x, G(x, z), z); near.rock(r, 0, r * 0.15, 0, rng.next() > 0.5 ? pal.rock : pal.rock2); near.pop(); solid(x, z, r * 0.8); } if (kind === 'jetty') for (const [x, z, h] of [[-19.4, -3.4, 7.6], [19.6, -3.2, 8.2], [-24, 2, 8.6], [25, 1, 8]] as const) { palm(near, x, z, h, pal, 0.25); solid(x, z, 0.25, 0.35); } }
+  else if (dry) { for (const [x, z, h] of [[-19.4, -2.6, 2.6], [20, -3.4, 3], [-23.5, 1.5, 3.4], [25, 2, 2.7], [-27, -3, 2.9], [29, -2, 3.3]] as const) { cactus(near, x, z, h, pal); solid(x, z, 0.35); } for (let i = 0; i < 14; i++) { const x = (i % 2 ? 1 : -1) * (21 + rng.next() * 10), z = SHORE + 3 + rng.next() * 12, r = 0.4 + rng.next() * 0.9; near.push(x, G(x, z), z); near.rock(r, 0, r * 0.2, 0, rng.next() > 0.5 ? pal.rock : pal.rock2); near.pop(); } }
+}

@@ -1,0 +1,16 @@
+import type { Spot } from '../sim/spots';
+export interface Look {
+  skyTop: number; skyMid: number; horizon: number; sun: number; sunDir: [number, number, number]; sunSize: number;
+  deep: number; mid: number; lit: number; foam: number; foamShade: number; cloud: number; cloudShade: number; clouds: number; haze: number;
+  land: number; landLit: number; amb: number; sunLight: number; landKind: 'dunes' | 'cliff' | 'palms' | 'jetty' | 'desert' | 'peaks';
+}
+export const LOOKS: Record<Spot['look'], Look> = {
+  gold: { skyTop: 0x2f7fd0, skyMid: 0x8ec9ee, horizon: 0xffe9c4, sun: 0xfff3d0, sunDir: [-0.45, 0.42, -0.8], sunSize: 1, deep: 0x0b4a63, mid: 0x1c97a3, lit: 0x7fe6c8, foam: 0xffffff, foamShade: 0xb9dfe6, cloud: 0xffffff, cloudShade: 0xe6c9b0, clouds: 0.45, haze: 0.012, land: 0x486a4a, landLit: 0xdcc48c, amb: 0.9, sunLight: 1.5, landKind: 'dunes' },
+  cold: { skyTop: 0x4d7da6, skyMid: 0xa9c3d3, horizon: 0xe6ecea, sun: 0xffffff, sunDir: [0.5, 0.5, -0.7], sunSize: 0.8, deep: 0x103c4a, mid: 0x2b7f86, lit: 0x9ad9c6, foam: 0xf6fbfa, foamShade: 0xa9c6cc, cloud: 0xf2f5f5, cloudShade: 0x9db0bb, clouds: 0.75, haze: 0.016, land: 0x39483e, landLit: 0x8f8a6a, amb: 0.95, sunLight: 1.1, landKind: 'cliff' },
+  emerald: { skyTop: 0x1f86d8, skyMid: 0x7fd0f2, horizon: 0xdaf5ee, sun: 0xfffbe6, sunDir: [0.3, 0.7, -0.6], sunSize: 0.9, deep: 0x06524f, mid: 0x13a78c, lit: 0x9af5b6, foam: 0xffffff, foamShade: 0xb5e8dc, cloud: 0xffffff, cloudShade: 0xc9dfe6, clouds: 0.35, haze: 0.01, land: 0x1f5a38, landLit: 0x6fae5e, amb: 1, sunLight: 1.6, landKind: 'peaks' },
+  dusk: { skyTop: 0x38407e, skyMid: 0xd67a6a, horizon: 0xffc56e, sun: 0xffd58a, sunDir: [-0.2, 0.16, -0.95], sunSize: 1.6, deep: 0x1a2f52, mid: 0x3c6f8e, lit: 0xffb27a, foam: 0xffe9d6, foamShade: 0xb58aa0, cloud: 0xffb48a, cloudShade: 0x7a5a86, clouds: 0.55, haze: 0.014, land: 0x2a2440, landLit: 0x74506a, amb: 0.8, sunLight: 1.3, landKind: 'jetty' },
+  dawn: { skyTop: 0x4a6fb0, skyMid: 0xf0b9a0, horizon: 0xffe2b8, sun: 0xfff0cf, sunDir: [0.55, 0.22, -0.8], sunSize: 1.3, deep: 0x123a5a, mid: 0x2c8a9a, lit: 0xb9f0d0, foam: 0xfff6ec, foamShade: 0xc4b6c6, cloud: 0xffd9c2, cloudShade: 0xa98fa6, clouds: 0.4, haze: 0.015, land: 0x6a4a3a, landLit: 0xd9a070, amb: 0.85, sunLight: 1.35, landKind: 'desert' },
+  lava: { skyTop: 0x2b6cb8, skyMid: 0x9cc7e6, horizon: 0xeef2e6, sun: 0xffffff, sunDir: [-0.6, 0.55, -0.55], sunSize: 0.85, deep: 0x062f52, mid: 0x1670a0, lit: 0x6fe0e6, foam: 0xffffff, foamShade: 0xa6cfe0, cloud: 0xffffff, cloudShade: 0xb8c6d6, clouds: 0.5, haze: 0.011, land: 0x241f22, landLit: 0x5a4a44, amb: 0.95, sunLight: 1.5, landKind: 'cliff' },
+  tropic: { skyTop: 0x1576d6, skyMid: 0x6fc6f5, horizon: 0xd9f6ff, sun: 0xffffff, sunDir: [0.15, 0.8, -0.5], sunSize: 0.8, deep: 0x053a7a, mid: 0x0f9fc4, lit: 0x7ff5e2, foam: 0xffffff, foamShade: 0xa8e0ee, cloud: 0xffffff, cloudShade: 0xc2d6ea, clouds: 0.6, haze: 0.009, land: 0x1c5a3a, landLit: 0x55a05a, amb: 1.05, sunLight: 1.7, landKind: 'peaks' },
+  storm: { skyTop: 0x37506e, skyMid: 0x8ea6b6, horizon: 0xe9e2cf, sun: 0xfff2d9, sunDir: [-0.5, 0.3, -0.8], sunSize: 1.2, deep: 0x0b3350, mid: 0x1f7f96, lit: 0x9be8d6, foam: 0xfcfcf6, foamShade: 0x9fb8c2, cloud: 0xe9e4da, cloudShade: 0x6c7c8c, clouds: 0.85, haze: 0.013, land: 0x24402e, landLit: 0x6c8a52, amb: 0.9, sunLight: 1.25, landKind: 'palms' },
+};
