@@ -206,7 +206,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
       peakGain: .1, shoulderFade: .18, reefStrength: .42, reefScale: 74, reefSeed: 29, crestSkew: -.12, troughDepth: .55, foamLife: 8,
       setCount: 3, setCountMin: 2, setVariation: .2, gainJitter: .05, setJitter: .6, lipJet: 1.12,
     },
-    wait: [5, 9, 14], rideLength: 120,
+    wait: [11, 9, 14], rideLength: 120,
   }),
   chopes: spot({
     name: "Teahupo'o", kind: 'slab', face: 3.4, look: 'coastal', L: .43,

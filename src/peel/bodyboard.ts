@@ -51,6 +51,8 @@ export interface BodyboardInput extends BoardInput {
   station?: number;
   /** 0..1 drive up the face for a turn off the top or a launch (ASSIST, scaled by `assist`). */
   climb?: number;
+  /** Upward speed the rider springs for when a rotation is coming, m/s: a small face needs a harder spring for it (ASSIST, scaled by `assist`). 0 = the usual pop. */
+  spring?: number;
 }
 
 export interface BodyboardTuning {
@@ -179,6 +181,10 @@ export interface BodyboardTuning {
   popLip: number;
   /** Upward speed beyond which the pop adds nothing, m/s. */
   popTop: number;
+  /** ASSIST. Most a spring for a rotation can add, m/s. */
+  popSpring: number;
+  /** ASSIST. In the air with no rotation left to do, level the board at up to this rate, rad/s. */
+  airLevel: number;
   /** ASSIST. The pop also pushes shoreward until the rider moves with the wave at this fraction of crest speed, adding at most popCarryMax m/s. */
   popCarry: number;
   popCarryMax: number;
@@ -218,8 +224,8 @@ export function defaultBodyboardTuning(): BodyboardTuning {
     flowDecay: 0.12, flowDecayStart: 0.15,
     heldUnderTime: 0.9, foamHold: 0.5, buryDepth: 0.5, rolledTime: 0.45,
     pivotRate: 2.7, pivotAccel: 11, pivotFade: [0.9, 2.2], carveYaw: 0.9,
-    driveAccel: 4.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, stationAccel: 5, climbAccel: 7, climbSpeed: 2.2,
-    freeAuthority: 0.3, popSpeed: 2.8, popLip: 1.0, popTop: 6, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
+    driveAccel: 5.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, stationAccel: 8, climbAccel: 9, climbSpeed: 2.2,
+    freeAuthority: 0.3, popSpeed: 2.8, popLip: 1.0, popTop: 6, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
     airRate: [14, 13, 11], airAccel: [110, 80, 70], airAlign: 5,
     spinRate: 7, spinAccel: 30, spinRelease: 0.9,
     rideSpeedFraction: 0.7, airLegWet: 0.7, scanEvery: 6,
@@ -452,7 +458,7 @@ export class Bodyboard extends Board {
       const n = this.surfaceNormal, k = Math.sqrt(field.scale / .45), C = field.speed();
       const lift = eff * k * (tn.popSpeed * mix(.8, 1, smooth(.2, .65, 1 - n[1])) + tn.popLip * smooth(.15, .6, this.ride.curl) * (1 - smooth(.3, .8, this.ride.collapse)));
       // A steep lip already throws the board up: the rider springs less, so big waves give big airs but not absurd ones.
-      const up = Math.min(lift, Math.max(0, tn.popTop - this.v[1]));
+      const up = Math.max(Math.min(lift, Math.max(0, tn.popTop - this.v[1])), clamp(input.assist || 0, 0, 1) * clamp((input.spring || 0) - Math.max(0, this.v[1]), 0, tn.popSpring));
       // Shoreward speed that keeps station with the crest line, which is oblique to x.
       const x = this.p[0], keep = C + (field.crest(x + .5) - field.crest(x - .5)) * this.v[0];
       const out = eff * clamp(tn.popCarry * keep - this.v[2], 0, tn.popCarryMax * k);
@@ -525,7 +531,7 @@ export class Bodyboard extends Board {
     const help = clamp(this.ext.assist || 0, 0, 1) * smooth(.02, .2, c.wetTotal), ride = this.ride;
     if (help > 0 && !c.recovering && c.isActive && s.wave && ride.side && ride.collapse < .5) {
       const C = c.field.speed(), x = this.p[0], tilt = c.field.crest(x + .5) - c.field.crest(x - .5), u = 1 / Math.hypot(1, tilt);
-      const drive = clamp(this.ext.drive || 0, 0, 1), station = clamp(this.ext.station || 0, 0, 1);
+      const drive = clamp(this.ext.drive || 0, 0, 1), station = clamp(this.ext.station || 0, 0, 2);
       if (drive > 0) {
         const peel = Number.isFinite(ride.peelSpeed) ? Math.abs(ride.peelSpeed) : tn.driveMax * C, sec = ride.sectionDistance / c.field.scale;
         // Hold the pocket: hard when the curl is close or past, easing off out on the shoulder so as not to run away from it.
@@ -594,6 +600,11 @@ export class Bodyboard extends Board {
       if (Math.abs(ask[0]) > .03) tb[0] = clamp(I[0] * 14 * (ask[0] * tn.airRate[0] - wb[0]), -cap(0), cap(0));
       if (yawOn) tb[1] = clamp(I[1] * 14 * (yawWant - wb[1]), -cap(1), cap(1));
       if (Math.abs(ask[2]) > .03) tb[2] = clamp(I[2] * 14 * (ask[2] * tn.airRate[2] - wb[2]), -cap(2), cap(2));
+      // Nothing left to turn: bring the deck up under the body, ready to land.
+      if (!tricking && tn.airLevel > 0 && c.isActive) {
+        const u = qrot(qinv(this.q), [0, 1, 0]), tilt = Math.hypot(u[0], u[2]), ang = Math.atan2(tilt, u[1]), rate = tilt > 1e-4 ? Math.min(tn.airLevel, 7 * ang) / tilt : 0, on = clamp(ext.assist || 0, 0, 1);
+        tb[0] += clamp(I[0] * 12 * (u[2] * rate - wb[0]), -cap(0), cap(0)) * on; tb[2] += clamp(I[2] * 12 * (-u[0] * rate - wb[2]), -cap(2), cap(2)) * on;
+      }
     } else if (c.isActive && support > .2) {
       if (Math.abs(ask[1]) > .03) {
         // Flat spin: legs swung round with the rail let go.
@@ -601,7 +612,7 @@ export class Bodyboard extends Board {
       } else if (Math.abs(this.controls.lean) > .05) {
         // Pivot: sculling round on the spot when slow. Right rail down turns right (negative yaw).
         const slow = Math.max(1 - smooth(tn.pivotFade[0], tn.pivotFade[1], this.waterSpeed), tn.carveYaw * clamp(ext.assist || 0, 0, 1) * smooth(.6, .85, Math.abs(this.controls.lean)));
-        if (slow > 0) tb[1] = clamp(I[1] * 8 * (-this.controls.lean * tn.pivotRate - wb[1]), -I[1] * tn.pivotAccel, I[1] * tn.pivotAccel) * slow * support;
+        if (slow > 0) tb[1] = clamp(I[1] * 8 * (-this.controls.lean * tn.pivotRate * (this.waterSpeed > tn.pivotFade[1] ? 1.5 : 1) - wb[1]), -I[1] * tn.pivotAccel, I[1] * tn.pivotAccel) * slow * support;
       }
     }
     if (tb[0] || tb[1] || tb[2]) c.torque = add(c.torque, qrot(this.q, tb));
