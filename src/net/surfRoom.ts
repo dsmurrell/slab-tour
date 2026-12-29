@@ -9,27 +9,28 @@ import { spotSurf } from '../sim/surfSetup';
 import { DEFAULT_LOOK, type RiderLook } from '../render/riderModel';
 
 export type FormatId = keyof typeof FORMATS;
-export interface RoomOpts { spot: string; format: FormatId; ret: 'ski' | 'paddle' }
+export type Swell = 1 | 1.5 | 2;
+export interface RoomOpts { spot: string; format: FormatId; ret: 'ski' | 'paddle'; /** Wave size against the usual day. */ size: Swell }
 export interface Seat { id: string; name: string; look: RiderLook; ready: boolean; host: boolean }
 export interface ResultRow { id: string; name: string; vest: number; total: number; best: number[]; place: number; waves: { score: number; void?: string }[] }
 export interface RoomState { phase: 'lobby' | 'heat' | 'results'; opts: RoomOpts; seats: Seat[]; heatNo: number; last: ResultRow[] | null }
 export interface HeatCard { n: number; opts: RoomOpts; seed: number; riders: (HeatRider & { look: RiderLook })[]; zero: number }
 export interface RoomHooks { /** The room changed: redraw. */ change(): void; /** A heat starts: run `make()` in the game shell. */ start(card: HeatCard, me: string, make: () => RunHeat): void; /** The room is gone. */ closed(why: string): void }
 export interface Room { readonly code: string; readonly hosting: boolean; readonly me: string; readonly state: RoomState; ready(on: boolean): void; setOpts(o: Partial<RoomOpts>): void; start(): string | null; finish(heat: RunHeat): void; toLobby(): void; leave(): void }
-export const MAX_SEATS = 4, ROOM_OPTS: RoomOpts = { spot: SPOTS[0].id, format: 'quick', ret: 'ski' };
+export const MAX_SEATS = 4, ROOM_OPTS: RoomOpts = { spot: SPOTS[0].id, format: 'quick', ret: 'ski', size: 1 };
 
 // ----- cleaning -----
 const str = (v: unknown, n: number) => (typeof v === 'string' ? v : '').slice(0, n), num = (v: unknown, lo: number, hi: number, d = lo) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d), arr = (v: unknown, n: number): any[] => (Array.isArray(v) ? v.slice(0, n) : []), col = (v: unknown, d: number) => num(v, 0, 0xffffff, d) | 0;
 export const cleanName = (s: unknown) => str(s, 40).replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 14) || 'Rider';
 export const cleanLook = (l: any): RiderLook => { const d = DEFAULT_LOOK; return { deck: col(l?.deck, d.deck), slick: col(l?.slick, d.slick), rail: col(l?.rail, d.rail), suit: col(l?.suit, d.suit), suit2: col(l?.suit2, d.suit2), skin: col(l?.skin, d.skin), hair: col(l?.hair, d.hair), fins: col(l?.fins, d.fins), tail: l?.tail === 'bat' ? 'bat' : 'crescent' }; };
-export const cleanOpts = (o: any, d: RoomOpts = ROOM_OPTS): RoomOpts => ({ spot: SPOTS.some(s => s.id === o?.spot) ? o.spot : d.spot, format: o?.format in FORMATS ? o.format : d.format, ret: o?.ret === 'paddle' ? 'paddle' : o?.ret === 'ski' ? 'ski' : d.ret });
+export const cleanOpts = (o: any, d: RoomOpts = ROOM_OPTS): RoomOpts => ({ spot: SPOTS.some(s => s.id === o?.spot) ? o.spot : d.spot, format: o?.format in FORMATS ? o.format : d.format, ret: o?.ret === 'paddle' ? 'paddle' : o?.ret === 'ski' ? 'ski' : d.ret, size: o?.size === 1 || o?.size === 1.5 || o?.size === 2 ? o.size : d.size });
 const cleanSeat = (s: any): Seat => ({ id: str(s?.id, 12).replace(/[^a-z0-9]/g, '') || 'x', name: cleanName(s?.name), look: cleanLook(s?.look), ready: !!s?.ready, host: !!s?.host });
 const cleanRow = (r: any): ResultRow => ({ id: str(r?.id, 12), name: cleanName(r?.name), vest: col(r?.vest, 0xffffff), total: num(r?.total, 0, 20), best: arr(r?.best, 3).map(b => num(b, 0, 10)), place: num(r?.place, 1, 4) | 0, waves: arr(r?.waves, 30).map(w => ({ score: num(w?.score, 0, 10), void: w?.void ? str(w.void, 16) : undefined })) });
 export const cleanState = (s: any): RoomState => ({ phase: (['lobby', 'heat', 'results'] as const).find(p => p === s?.phase) ?? 'lobby', opts: cleanOpts(s?.opts), seats: arr(s?.seats, MAX_SEATS).map(cleanSeat), heatNo: num(s?.heatNo, 0, 999) | 0, last: s?.last ? arr(s.last, MAX_SEATS).map(cleanRow) : null });
 export function cleanCard(c: any): HeatCard | null { const riders = arr(c?.riders, MAX_SEATS).map((r, i) => ({ id: str(r?.id, 12).replace(/[^a-z0-9]/g, ''), name: cleanName(r?.name), vest: VESTS[i], human: true, look: cleanLook(r?.look) })); if (!riders.length || riders.some(r => !r.id) || new Set(riders.map(r => r.id)).size !== riders.length) return null; return { n: num(c?.n, 0, 999) | 0, opts: cleanOpts(c?.opts), seed: num(c?.seed, 0, 0xffffffff) >>> 0, riders, zero: num(c?.zero, 0, 1e7) | 0 }; }
 export const troubleText = (t: Trouble | string) => ({ 'no-room': 'There is no room with that code. The host may have closed it.', blocked: 'Found the room, but could not connect to the host. One of the two networks is blocking direct connections.', offline: 'Could not reach the meeting point. Check your connection and try again.', taken: 'That room code is in use. Try again.', full: 'That room is full.', busy: 'A heat is running in that room. Join when it ends.', old: 'The host is running a different version of the game. Both reload the page and try again.', other: 'Something went wrong with the connection.' } as Record<string, string>)[t] ?? 'Something went wrong with the connection.';
 const rowsOf = (heat: RunHeat): ResultRow[] => heat.standings().map(r => ({ id: r.id, name: heat.rider(r.id).name, vest: heat.rider(r.id).vest, total: r.total, best: r.best, place: r.place, waves: heat.sheet(r.id) }));
-const sessionOf = (c: HeatCard) => { const s = spotSurf(c.opts.spot, c.seed); return { surf: s, session: { returnMode: c.opts.ret, side: s.side, ...(s.lineup ? { lineup: s.lineup } : {}) } }; };
+const sessionOf = (c: HeatCard) => { const s = spotSurf(c.opts.spot, c.seed, c.opts.size); return { surf: s, session: { returnMode: c.opts.ret, side: s.side, ...(s.lineup ? { lineup: s.lineup } : {}) } }; };
 
 export class HostRoom implements Room {
   readonly hosting = true; readonly me = 'host'; state: RoomState; private wires = new Map<string, Wire>(); private door: Door | null = null; private net: HostNet | null = null; private n = 0;

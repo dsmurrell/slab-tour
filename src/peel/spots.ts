@@ -118,7 +118,7 @@ function spot(d: Def): PeelSpot {
   const wave: Partial<WaveConfig> = {
     scale: L, mirror: !!d.right, breakPlan: breakContour(L, d.plan),
     peakX: d.plan.peak / L, peakWidth: (d.peakWidth ?? 20) / L, fadeWidth: (d.fadeWidth ?? 60) / L,
-    wavePeriod: d.period / clock, setLull: d.lull / clock, firstArrival: d.first / clock, peakWander: (d.wander ?? 0) / L,
+    wavePeriod: d.period / clock, setLull: d.lull / clock, firstArrival: d.first / clock, /* each wave peaks somewhere within this far either side of the usual take-off: riders have to move for it */ peakWander: 2.2 * (d.wander ?? 0) / L,
     // The contour is authored: no reef-driven wobble of the break line, only of height and crest.
     seed: 1, ...d.wave,
   };
@@ -239,8 +239,9 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
  * set, each wave's size and where along the line its peak is): two clients that use
  * the same spot, seed and clock see the same waves. The reef itself is fixed per spot.
  */
-export function spotField(id: SpotId, seed = 1): WaveField {
-  return new WaveField({ ...PEEL_SPOTS[id].wave, seed: (seed | 0) || 1 });
+/** `size` scales the whole wave (height, length, speed by Froude) against the rider: 1 is the usual day, 1.5 a big one. */
+export function spotField(id: SpotId, seed = 1, size = 1): WaveField {
+  const w = PEEL_SPOTS[id].wave; return new WaveField({ ...w, scale: (w.scale ?? 1) * size, seed: (seed | 0) || 1 });
 }
 
 /** World position and heading (radians off +z, positive toward +x) of the lineup, for wave `w` or an average wave. */

@@ -20,7 +20,7 @@ const PHASES: Phase[] = ['out', 'lineup', 'riding', 'inside', 'ski'];
 export const phaseIndex = (p: Phase) => PHASES.indexOf(p), phaseAt = (i: number): Phase => PHASES[i] ?? 'inside';
 export class Surfer {
   /** Credits the moves of the ride in progress from how the board actually moved. */ readonly watch = new TrickWatch(); /** Moves credited on the current or last ride. */ tricks: TrickEvent[] = [];
-  /** Simulated on another machine: this one only shows what it is told. */ remote = false; watchOn = 0; /** Seconds off the wave since pulling off. */ bailFree = 0; /** Paddling back to the take-off spot. */ homing = false; private netA: NetState | null = null; private netB: NetState | null = null;
+  /** Simulated on another machine: this one only shows what it is told. */ remote = false; watchOn = 0; /** Seconds since the rider last touched the stick: the waiting help leaves a rider who is steering alone. */ sinceSteer = 99; /** Seconds off the wave since pulling off. */ bailFree = 0; /** Paddling back to the take-off spot. */ homing = false; private netA: NetState | null = null; private netB: NetState | null = null;
   /** This rider's state for the wire. */
   netState(tick: number): NetState { const b = this.board, r = b.ride; return { tick, p: [b.p[0], b.p[1], b.p[2]], q: [b.q[0], b.q[1], b.q[2], b.q[3]], v: [b.v[0], b.v[1], b.v[2]], phase: this.phase, active: b.status === 'active', inBarrel: r.inBarrel, airborne: r.airborne, inFoam: r.inFoam, diving: r.diving, kick: Math.max(b.kickEffort, b.effort * 0.5), wave: this.ride ? this.ride.wave : -1, committed: this.committed ?? -1 }; }
   /** Take a state from the wire (newest wins; late ones are dropped). */
@@ -52,6 +52,10 @@ export class Session {
   surfer(id: string) { return this.surfers.find(s => s.id === id)!; }
   /** World z of the line where a typical wave starts to break at x. */
   breakZ(x: number) { return this.field.breakLine(x, 1) + this.field.crest(x); }
+  private offs = new Map<number, number>();
+  /** How far along the beach (world x, metres) this wave's peak sits from the usual one: where it starts to break first, against the same wave unshifted. */
+  peakOffset(w: Wave | null): number { if (!w || !w.shift) return 0; let v = this.offs.get(w.id); if (v !== undefined) return v; const f = this.field, L = this.L, x0 = this.spot(0)[0], first = (wv: Wave) => { let bx = x0, bt = Infinity; for (let x = x0 - 60 * L; x <= x0 + 60 * L; x += 1.5 * L) { const t = f.breakTime(x, wv); if (t < bt) { bt = t; bx = x; } } return bx; };
+    v = first(w) - first({ ...w, shift: 0 }); if (this.offs.size > 64) this.offs.clear(); this.offs.set(w.id, v); return v; }
   /** Where rider number `slot` waits: spread along the peak so a heat does not stack up. */
   spot(slot: number): [number, number] { const o = this.opt.lineup, L = this.L, k = o.world ? 1 : L, x = (o.world ? o.x : this.opt.side * o.x * L) + (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 4.5 * L; return [x, this.breakZ(x) + o.off * k]; }
   /** Heading to wait on, degrees from shoreward toward +x. */
@@ -67,7 +71,7 @@ export class Session {
   private setPhase(s: Surfer, p: Phase) { if (s.phase !== p) { s.phase = p; s.phaseTime = 0; if (p === 'lineup') this.events.push({ kind: 'lineup', rider: s.id, t: this.t }); } }
   /** Leave the wave now: turn up the face and out over the back. */
   /** Pull off the wave: drag the legs, sit back and let it go by. Works from the first moment the wave has the rider, and holds until it has let go. */
-  kickOut(s: Surfer) { const r = s.board.ride; if (s.phase !== 'riding' && !r.riding) return false; s.bail = 6; s.bailFree = 0; s.committed = null; if (s.phase === 'riding') this.endRide(s, false, 'Pulled off'); return true; }
+  kickOut(s: Surfer) { const r = s.board.ride; if (s.phase !== 'riding' && !r.riding && !r.inFoam) return false; s.bail = 6; s.bailFree = 0; s.committed = null; if (s.phase === 'riding') this.endRide(s, false, 'Pulled off'); return true; }
   /** Ask for the ski: allowed whenever the rider is not on a wave. In paddle mode it is refused. */
   callSki(s: Surfer) {
     if (this.opt.returnMode !== 'ski' || s.phase === 'riding' || s.phase === 'ski' || s.phase === 'lineup') return false; const [x, z] = this.spot(s.slot);
@@ -94,15 +98,16 @@ export class Session {
       }
       if ((this.tick + s.slot * 7) % 30 === 0 || s.eta === Infinity) this.lookAhead(s); else s.eta -= DT;
       s.pilot.input(b, it, this.opt.side, s.input, DT);
-      if (s.bail > 0) { s.bail -= DT; if (b.status !== 'active') s.bail = 0; else { s.bailFree = b.ride.riding ? 0 : s.bailFree + DT; if (s.bailFree > 0.7) s.bail = 0; else { s.input.lean = b.ride.riding ? -this.opt.side : 0; s.input.stall = 1; s.input.trim = -0.6; s.input.paddle = 0; s.input.kick = 0; s.input.pop = 0; } } }
+      if (s.bail > 0) { s.bail -= DT; if (b.status !== 'active') s.bail = 0; else { const held = b.ride.riding || b.ride.inFoam; s.bailFree = held ? 0 : s.bailFree + DT; if (s.bailFree > 0.7) s.bail = 0; else { s.input.lean = b.ride.riding && !b.ride.inFoam ? -this.opt.side : 0; s.input.stall = 1; s.input.trim = -0.6; s.input.paddle = 0; s.input.kick = 0; s.input.pop = 0; /* in the white water: roll under and let it go over */ if (b.ride.inFoam) s.input.dive = 1; } } }
       if (s.pilot.level > 0 && b.status === 'active' && s.phase !== 'riding') {
         // Duck dive help: one press holds the dive for as long as a bore takes to pass. Paddle-out help: with the stick centred the rider heads for the take-off spot.
         const c = Math.sqrt(this.L); if (s.diveEdge(it.dive) && b.ride.diveReady >= 1) s.diveHold = 3.2 * c; if (s.diveHold > 0) { s.diveHold -= DT; s.input.dive = 1; }
         if ((s.phase === 'out' || s.phase === 'inside') && it.go && it.sx === 0 && !b.ride.riding) { const [tx, tz] = this.spot(s.slot); let e = Math.atan2(tx - b.p[0], tz - 6 * this.L - b.p[2]) * 180 / Math.PI - headingDeg(b); while (e > 180) e -= 360; while (e < -180) e += 360; s.input.lean = Math.max(-1, Math.min(1, -0.03 * e)); s.input.trim = 0; }
         // Waiting: with hands off, turn to face the beach so the next wave can be paddled for.
-        if (s.phase === 'lineup' && !it.go && it.sx === 0 && it.sy === 0 && !b.ride.riding && !s.input.dive) {
+        s.sinceSteer = it.sx !== 0 || it.sy !== 0 ? 0 : s.sinceSteer + DT;
+        if (s.phase === 'lineup' && !it.go && s.sinceSteer > 4 && !b.ride.riding && !s.input.dive) {
           // Waiting with hands off: drift back to the take-off spot between waves, then sit looking out to sea.
-          const [tx, tz] = this.spot(s.slot), dx = tx - b.p[0], dz = tz - b.p[2], far = Math.hypot(dx, dz) / this.L; if (far > 5) s.homing = true; else if (far < 2) s.homing = false;
+          const [sx0, tz] = this.spot(s.slot), tx = sx0 + this.peakOffset(s.next), dx = tx - b.p[0], dz = tz - b.p[2], far = Math.hypot(dx, dz) / this.L; if (far > 5) s.homing = true; else if (far < 2) s.homing = false;
           const move = s.homing && s.eta > 7 * c; let e = (move ? Math.atan2(dx, dz) * 180 / Math.PI : this.waitAngle) - headingDeg(b); while (e > 180) e -= 360; while (e < -180) e += 360;
           if (move && Math.abs(e) < 50) { s.input.paddle = 1; s.input.kick = 0.6; s.input.lean = Math.max(-1, Math.min(1, -0.03 * e)); s.input.trim = 0; } else if (Math.abs(e) > 12) { s.input.paddle = 0; s.input.kick = 0; s.input.lean = e > 0 ? -1 : 1; s.input.trim = 0; } }
       } else s.diveHold = 0;

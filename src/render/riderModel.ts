@@ -13,7 +13,7 @@ const cap = (r: number, l: number, m: THREE.Material) => new THREE.Mesh(new THRE
 function limb(parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material) { const d = b.clone().sub(a), l = d.length(), c = cap(r, Math.max(0.01, l - r * 0.6), m); c.position.copy(a).addScaledVector(d, 0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); c.castShadow = true; parent.add(c); return c; }
 export class RiderModel {
   readonly root = new THREE.Group(); readonly spin = new THREE.Group(); readonly body = new THREE.Group(); readonly board = new THREE.Group();
-  private legL = new THREE.Group(); private legR = new THREE.Group(); private torso = new THREE.Group(); private head!: THREE.Mesh; private top!: THREE.Group; private mats: THREE.Material[] = [];
+  private legL = new THREE.Group(); private legR = new THREE.Group(); private torso = new THREE.Group(); private head!: THREE.Mesh; private top!: THREE.Group; private arms = new THREE.Group(); private sideZ = 1; private armIn!: { S: THREE.Group; E: THREE.Group }; private armOut!: { S: THREE.Group; E: THREE.Group }; private mats: THREE.Material[] = [];
   constructor(look: RiderLook = DEFAULT_LOOK) {
     const M = (c: number, rough = 0.6) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: 0 }); this.mats.push(m); return m; };
     const deck = M(look.deck, 0.75), slick = M(look.slick, 0.25), rail = M(look.rail, 0.6), suit = M(look.suit, 0.5), suit2 = M(look.suit2, 0.5), skin = M(look.skin, 0.7), hair = M(look.hair, 0.9), fin = M(look.fins, 0.5);
@@ -50,19 +50,34 @@ export class RiderModel {
       else { dome(R + 0.024, 0.52, hm); const cuff = new THREE.Mesh(new THREE.TorusGeometry(R + 0.016, 0.02, 8, 18), hm); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.004; hd.add(cuff); ball(0.03, 0, R + 0.04, 0, M(0xf2efe6, 0.9)); } }
     const neck = cap(0.05, 0.05, skin); neck.position.set(0.53, 0.18, 0); neck.rotation.z = -0.9; T.add(neck);
     const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    // arms: shoulders -> elbows on the deck -> hands on nose and rail
-    limb(T, V(0.46, 0.12, 0.15), V(0.6, -0.02, 0.2), 0.045, suit); limb(T, V(0.6, -0.02, 0.2), V(0.88, 0.0, 0.1), 0.04, suit); const hR = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skin); hR.position.set(0.9, 0.0, 0.09); T.add(hR);
-    limb(T, V(0.46, 0.12, -0.15), V(0.56, -0.02, -0.24), 0.045, suit); limb(T, V(0.56, -0.02, -0.24), V(0.74, 0.0, -0.265), 0.04, suit); const hL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skin); hL.position.set(0.76, 0.0, -0.265); T.add(hL);
+    // arms: shoulders -> elbows on the deck -> hands. The nose hand (+z) is the inside hand; the other holds the outside rail.
+    // Each is a shoulder group holding an elbow group, so the arm can stroke, reach and drag.
+    const A = this.arms; T.add(A);
+    const arm = (sh: THREE.Vector3, el: THREE.Vector3, hand: THREE.Vector3) => { const S = new THREE.Group(); S.position.copy(sh); const E = new THREE.Group(); E.position.copy(el).sub(sh); limb(S, V(0, 0, 0), E.position.clone(), 0.045, suit); const f = hand.clone().sub(el); limb(E, V(0, 0, 0), f, 0.04, suit); const h = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skin); h.position.copy(f).multiplyScalar(1.07); E.add(h); S.add(E); A.add(S); return { S, E }; };
+    this.armIn = arm(V(0.46, 0.12, 0.15), V(0.6, -0.02, 0.2), V(0.88, 0.0, 0.1)); this.armOut = arm(V(0.46, 0.12, -0.15), V(0.56, -0.02, -0.24), V(0.74, 0.0, -0.265));
     // legs trail off the tail, knees slightly bent, fins up
     for (const [G, z] of [[this.legL, -0.085], [this.legR, 0.085]] as const) { G.position.set(-0.06, 0.02, z); limb(G, V(0, 0, 0), V(-0.4, -0.02, z * 0.4), 0.07, suit); const shin = new THREE.Group(); shin.position.set(-0.4, -0.02, z * 0.4); limb(shin, V(0, 0, 0), V(-0.36, 0.1, 0), 0.052, suit); const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.025, 0.17), fin); f.position.set(-0.52, 0.16, 0); f.rotation.z = -0.35; shin.add(f); G.add(shin); (G as any).shin = shin; T.add(G); }
     B.add(T); B.add(this.board); this.spin.add(B); this.root.add(this.spin);
     this.root.traverse(o => { (o as THREE.Mesh).castShadow = true; });
   }
-  /** Small procedural animation. kick 0..1 leg flutter, arch 0..1 chest up, tuck 0..1 knees in for airs. */
-  pose(time: number, kick: number, arch: number, tuck: number) {
-    const k = Math.sin(time * 14) * 0.22 * kick; this.legL.rotation.z = k - tuck * 0.15; this.legR.rotation.z = -k - tuck * 0.15;
-    ((this.legL as any).shin as THREE.Group).rotation.z = -tuck * 0.9 - Math.max(0, k) * 0.6; ((this.legR as any).shin as THREE.Group).rotation.z = -tuck * 0.9 - Math.max(0, -k) * 0.6;
-    this.torso.rotation.z = arch * 0.08; this.head.position.y = 0.24 + arch * 0.02; this.top.position.y = this.head.position.y;
+  /** Which side the wave face is on: +1 puts the inside (nose) hand on the rider's left, as on a wave whose open face is toward +x. */
+  setSide(side: 1 | -1) { this.arms.scale.z = side > 0 ? -1 : 1; this.sideZ = side > 0 ? -1 : 1; }
+  /**
+   * Small procedural animation. kick 0..1 leg flutter, arch 0..1 chest up, tuck 0..1 knees in for airs.
+   * `more`: stroke 0..1 arms paddling; lean -1..1 toward the rider's right, the body shifts onto that rail; stall 0..1 slid back with the legs down;
+   * drag 0..1 the inside hand reaching into the wave face; dive 0..1 arms straight on the nose, one knee on the tail.
+   */
+  pose(time: number, kick: number, arch: number, tuck: number, more?: { stroke?: number; lean?: number; stall?: number; drag?: number; dive?: number }) {
+    const st = more?.stroke ?? 0, lean = more?.lean ?? 0, stall = more?.stall ?? 0, drag = more?.drag ?? 0, dive = more?.dive ?? 0, z = this.sideZ;
+    const k = Math.sin(time * 14) * 0.22 * kick; this.legL.rotation.z = k - tuck * 0.15 + stall * 0.28 + dive * 0.1; this.legR.rotation.z = -k - tuck * 0.15 + stall * 0.28 - dive * 0.5;
+    ((this.legL as any).shin as THREE.Group).rotation.z = -tuck * 0.9 - Math.max(0, k) * 0.6 + stall * 0.35; ((this.legR as any).shin as THREE.Group).rotation.z = -tuck * 0.9 - Math.max(0, -k) * 0.6 + stall * 0.35 - dive * 1.1;
+    const T = this.torso; T.rotation.z = arch * 0.08 + stall * 0.07 + dive * 0.16; T.rotation.x = -lean * 0.16; T.position.set(-0.38 - stall * 0.1 + dive * 0.05, 0.1, lean * 0.045);
+    this.head.position.y = 0.24 + arch * 0.02; this.top.position.y = this.head.position.y;
+    // arms: rest on the deck; alternate strokes when paddling; inside hand off the nose and into the face when dragging; both straight when diving
+    const ph = time * 7.5, sIn = st * (1 - drag) * (1 - dive), I = this.armIn, O = this.armOut;
+    I.S.rotation.set(-0.55 * sIn - drag * 0.75, -drag * 1.15, sIn * (-0.25 + 0.85 * Math.sin(ph)) + dive * 0.25); I.E.rotation.set(0, 0, sIn * (0.35 + 0.35 * Math.cos(ph)) - dive * 0.3); I.E.rotation.y = drag * 0.5;
+    O.S.rotation.set(0.55 * sIn, 0, sIn * (-0.25 + 0.85 * Math.sin(ph + Math.PI)) + dive * 0.25); O.E.rotation.set(0, 0, sIn * (0.35 + 0.35 * Math.cos(ph + Math.PI)) - dive * 0.3);
+    void z;
   }
   dispose() { this.root.traverse(o => (o as THREE.Mesh).geometry?.dispose()); this.mats.forEach(m => m.dispose()); }
 }

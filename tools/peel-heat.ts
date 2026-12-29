@@ -5,7 +5,7 @@ import { FORMATS } from '../src/sim/heatRules';
 import { rivalDriver } from '../src/sim/rivalDriver';
 import { spotSurf } from '../src/sim/surfSetup';
 const a = process.argv, spot = a[2] ?? '0.45', fmt = FORMATS[(a[3] ?? 'quick') as keyof typeof FORMATS], n = +(a[4] ?? 2), mode = (a[5] ?? 'ski') as 'ski' | 'paddle', skills = (a[6] ?? '.2,.45,.7,.9').split(',').map(Number);
-const surf = Number.isFinite(+spot) ? null : spotSurf(spot, 7), riders = Array.from({ length: n }, (_, i) => ({ id: 'r' + i, name: 'Rider ' + i, vest: VESTS[i], human: false }));
+const surf = Number.isFinite(+spot) ? null : spotSurf(spot, 7, +(process.env.SIZE ?? 1)), riders = Array.from({ length: n }, (_, i) => ({ id: 'r' + i, name: 'Rider ' + i, vest: VESTS[i], human: false }));
 const heat = new LiveHeat({ field: surf ? surf.field : new WaveField({ scale: +spot }), riders, format: fmt, seed: 7, session: surf ? { returnMode: mode, side: surf.side, lineup: surf.lineup } : { returnMode: mode } }), t0 = performance.now();
 riders.forEach((r, i) => heat.drive(r.id, rivalDriver(skills[i % skills.length], 7 + i * 31)));
 const moves: Record<string, string[]> = {}, wipes: Record<string, number> = {};
