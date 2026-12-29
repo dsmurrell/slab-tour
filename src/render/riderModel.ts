@@ -13,6 +13,24 @@ export function lookFor(id: string, base: RiderLook = DEFAULT_LOOK): RiderLook {
 export const DEFAULT_LOOK: RiderLook = { deck: 0xffd23f, slick: 0x1a1a22, rail: 0xff5a3c, suit: 0x16202c, suit2: 0x1fb6a6, skin: 0xd9a27a, hair: 0x3a2a1c, fins: 0xff5a3c };
 const cap = (r: number, l: number, m: THREE.Material) => new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 4, 10), m);
 function limb(parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material) { const d = b.clone().sub(a), l = d.length(), c = cap(r, Math.max(0.01, l - r * 0.6), m); c.position.copy(a).addScaledVector(d, 0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); c.castShadow = true; parent.add(c); return c; }
+/** A limb or neck with a changing thickness: `prof` is [distance along 0..1, radius] from `a` to `b`, turned about the line between them. Rounded at both ends. */
+function taper(parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, prof: [number, number][], m: THREE.Material, flat = 1) {
+  const d = b.clone().sub(a), l = d.length(), pts: THREE.Vector2[] = [new THREE.Vector2(0, -prof[0][1] * 0.6)]; for (const [u, r] of prof) pts.push(new THREE.Vector2(r, u * l)); pts.push(new THREE.Vector2(0, l + prof[prof.length - 1][1] * 0.6));
+  const g = new THREE.LatheGeometry(new THREE.SplineCurve(pts).getPoints(22), 14), c = new THREE.Mesh(g, m); c.position.copy(a); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); c.scale.x = flat; c.castShadow = true; parent.add(c); return c;
+}
+/** One ring of a trunk: where its centre is (x along the body, y up), its half width (z), and its half depth above and below the centre. */
+type Ring = [x: number, y: number, halfWidth: number, up: number, down: number];
+/** A skin over a run of rings: the trunk of a body as one smooth surface. The cross-section is a rounded box-ellipse, flatter underneath where the rider lies on the board. */
+function trunk(rings: Ring[], m: THREE.Material, closeA = false, closeB = false): THREE.Mesh {
+  const fine: Ring[] = [], N = 20; // resample the rings with a smooth curve so the silhouette has no corners
+  for (let i = 0; i < rings.length - 1; i++) { const p0 = rings[Math.max(0, i - 1)], p1 = rings[i], p2 = rings[i + 1], p3 = rings[Math.min(rings.length - 1, i + 2)]; for (let k = 0; k < 6; k++) { const t = k / 6, t2 = t * t, t3 = t2 * t; fine.push(p1.map((_, j) => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t3)) as Ring); } } fine.push(rings[rings.length - 1]);
+  const pos: number[] = [], idx: number[] = [], M = fine.length;
+  for (const [x, y, w, up, dn] of fine) for (let k = 0; k < N; k++) { const a = k / N * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), e = sn >= 0 ? 2 : 3, /* a rounded back over a flatter front: a flat-topped trunk catches the light like a plank */ cz = Math.sign(c) * Math.pow(Math.abs(c), 2 / e), cy = Math.sign(sn) * Math.pow(Math.abs(sn), 2 / e); pos.push(x, y + cy * (sn >= 0 ? up : dn), cz * w); }
+  for (let i = 0; i < M - 1; i++) for (let k = 0; k < N; k++) { const a = i * N + k, b = i * N + (k + 1) % N, c = a + N, d = b + N; idx.push(a, b, c, b, d, c); }
+  const end = (i: number, flip: boolean) => { const o = pos.length / 3, r = fine[i]; pos.push(r[0], r[1] + (r[3] - r[4]) / 2, 0); for (let k = 0; k < N; k++) { const a = i * N + k, b = i * N + (k + 1) % N; if (flip) idx.push(o, b, a); else idx.push(o, a, b); } }; if (closeA) end(0, true); if (closeB) end(M - 1, false);
+  for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } // faces wound to look outward: wound the other way the near side is culled and you see into the far wall
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); const mesh = new THREE.Mesh(g, m); mesh.castShadow = true; return mesh;
+}
 export class RiderModel {
   readonly root = new THREE.Group(); readonly spin = new THREE.Group(); readonly body = new THREE.Group(); readonly board = new THREE.Group();
   private legL = new THREE.Group(); private legR = new THREE.Group(); private torso = new THREE.Group(); private head!: THREE.Mesh; private top!: THREE.Group; private arms = new THREE.Group(); private sideZ = 1; private armIn!: { S: THREE.Group; E: THREE.Group }; private armOut!: { S: THREE.Group; E: THREE.Group }; private mats: THREE.Material[] = [];
@@ -28,22 +46,24 @@ export class RiderModel {
     const core = new THREE.Mesh(mk(0.03, 0.014), rail); core.position.y = 0.03; const top = new THREE.Mesh(mk(0.006, 0.004), deck); top.position.y = 0.05; top.scale.set(0.965, 1, 0.94); const bot = new THREE.Mesh(mk(0.006, 0.004), slick); bot.position.y = -0.006; bot.scale.set(0.975, 1, 0.955);
     // nose rocker: lift the nose a touch
     for (const m of [core, top, bot]) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); if (x > 0.1) p.setY(i, p.getY(i) + Math.pow((x - 0.1) / 0.43, 2) * 0.035); } m.geometry.computeVertexNormals(); m.castShadow = true; this.board.add(m); }
-    // rider, prone: hips near the tail, chest up on the elbows
+    // rider, prone: hips near the tail, chest propped on the elbows, the back in a long shallow arch up to the shoulders.
+    // The trunk is one skin over rings, with the proportions of an athlete about 1.75 m tall lying on a 1.06 m board:
+    // men widest at the shoulders (2 head widths) tapering to the waist; women's shoulders narrower and the hips the widest line.
     const B = this.body, T = this.torso; T.position.set(-0.38, 0.1, 0);
-    // An athlete's shape: shoulders wider than the waist, a waist narrower than the hips, long toned limbs. `build` moves those proportions; `outfit` decides what is suit and what is skin.
-    const build = look.build ?? 0, fit = look.outfit ?? 0, broad = build === 0, curvy = build === 1, bare = fit === 2, short = fit >= 1;
-    const sw = broad ? 1.5 : curvy ? 1.22 : 1.3, ww = broad ? 1.02 : curvy ? 0.88 : 0.92, hw2 = broad ? 1.14 : curvy ? 1.42 : 1.16, torsoM = bare ? skin : suit;
-    const chest = cap(broad ? 0.122 : 0.108, 0.16, torsoM); chest.rotation.z = Math.PI / 2 - 0.24; chest.position.set(0.37, 0.1, 0); chest.scale.set(1, 1, sw); T.add(chest);
-    const waist = cap(0.098, 0.16, torsoM); waist.rotation.z = Math.PI / 2 - 0.12; waist.position.set(0.19, 0.055, 0); waist.scale.set(0.92, 1, ww); T.add(waist);
-    const hips = cap(0.112, 0.1, bare || short ? suit2 : suit); hips.rotation.z = Math.PI / 2; hips.position.set(0.02, 0.035, 0); hips.scale.set(1, 1, hw2); T.add(hips);
-    for (const z of [-1, 1]) { const g = new THREE.Mesh(new THREE.SphereGeometry(curvy ? 0.098 : 0.088, 12, 9), bare || short ? suit2 : suit); g.position.set(-0.02, 0.075, z * (curvy ? 0.075 : 0.062)); g.scale.set(1.15, 0.9, 1); T.add(g);
-      const sho = new THREE.Mesh(new THREE.SphereGeometry(broad ? 0.068 : 0.054, 10, 8), bare ? skin : suit); sho.position.set(0.455, 0.125, z * 0.118 * sw); T.add(sho); }
-    if (!bare) { const band = cap((broad ? 0.122 : 0.108) + 0.003, 0.04, suit2); band.rotation.z = Math.PI / 2 - 0.24; band.position.set(0.4, 0.108, 0); band.scale.set(1, 1, sw + 0.01); T.add(band); }
-    else if (!broad) { const topB = cap(0.111, 0.05, suit2); topB.rotation.z = Math.PI / 2 - 0.24; topB.position.set(0.4, 0.108, 0); topB.scale.set(1, 1, sw + 0.01); T.add(topB); }
-    else if (build === 0) { for (const z of [-1, 1]) { const pec = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), skin); pec.position.set(0.4, 0.07, z * 0.075); pec.scale.set(1.1, 0.7, 1.15); T.add(pec); } }
-    this.head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 10), skin); this.head.position.set(0.62, 0.24, 0); T.add(this.head);
+    const build = look.build ?? 0, fit = look.outfit ?? 0, broad = build === 0, curvy = build === 1, bare = fit === 2, short = fit >= 1, fem = curvy || build === 2 && (look.cut ?? 0) % 2 === 0;
+    const W = broad ? { sh: 0.215, rib: 0.168, waist: 0.146, hip: 0.158, seat: 0.098, chest: 0.078 } : curvy ? { sh: 0.178, rib: 0.136, waist: 0.116, hip: 0.17, seat: 0.098, chest: 0.076 } : { sh: 0.192, rib: 0.146, waist: 0.126, hip: 0.15, seat: 0.088, chest: 0.068 };
+    // Seen from the side the back is one unbroken line: it leaves the seat, runs almost level over the small of the back, and climbs to the shoulders. No dip between hips and ribs, and a real depth of chest.
+    const rings: Ring[] = [
+      [-0.085, 0.045, W.hip * 0.7, 0.065, 0.055], [-0.03, 0.045, W.hip * 0.97, W.seat + 0.004, 0.068], [0.04, 0.046, W.hip, W.seat + 0.002, 0.07], [0.11, 0.05, (W.hip + W.waist) / 2, W.seat - 0.008, 0.07],
+      [0.19, 0.058, W.waist, W.seat - 0.014, 0.07], [0.28, 0.074, W.rib, W.seat - 0.006, W.chest], [0.37, 0.094, (W.rib + W.sh) / 2 + 0.008, W.seat, W.chest + 0.006], [0.44, 0.11, W.sh, W.seat - 0.006, W.chest - 0.004], [0.49, 0.128, W.sh * 0.78, 0.07, 0.06], [0.53, 0.15, 0.07, 0.045, 0.045]];
+    const pants = bare || short ? suit2 : suit, upper = bare ? skin : suit;
+    // waistline: swim shorts and suits end at the waist; briefs and bikini bottoms sit lower
+    const cutAt = bare && fem ? 3 : 4; T.add(trunk(rings.slice(0, cutAt + 1), pants, true, false));
+    if (bare && fem) { T.add(trunk(rings.slice(cutAt, 6), skin)); T.add(trunk([rings[5], rings[6], rings[7]].map((r, i) => [r[0] + (i === 0 ? 0.03 : i === 2 ? -0.02 : 0), r[1] + (i === 0 ? 0.007 : i === 2 ? -0.004 : 0), r[2] + 0.009, r[3] + 0.009, r[4] + 0.009] as Ring), suit2)); T.add(trunk([rings[5], rings[6], rings[7], rings[8], rings[9]], skin, false, true)); }
+    else { T.add(trunk(rings.slice(cutAt), upper, false, true)); if (!bare) T.add(trunk([rings[6], rings[7]].map((r, i) => [r[0] + (i ? -0.02 : 0.02), r[1], r[2] + 0.008, r[3] + 0.008, r[4] + 0.008] as Ring), suit2)); }
+    this.head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 14), skin); this.head.position.set(0.64, 0.25, 0); this.head.scale.set(0.9, 0.98, 0.8); T.add(this.head);
     // hair and hat: a group on the head whose +y is the crown and -x the back of the head
-    const hd = new THREE.Group(); hd.position.copy(this.head.position); hd.rotation.z = 0.5; T.add(hd); this.top = hd;
+    const hd = new THREE.Group(); hd.position.copy(this.head.position); hd.rotation.z = 0.5; hd.scale.set(0.92, 0.96, 0.84); T.add(hd); this.top = hd;
     const R = 0.105, ball = (r: number, x: number, y: number, z: number, m: THREE.Material, sx = 1, sy = 1, sz = 1) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), m); b.position.set(x, y, z); b.scale.set(sx, sy, sz); b.castShadow = true; hd.add(b); return b; };
     const dome = (r: number, cover: number, m: THREE.Material) => { const d = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, Math.PI * cover), m); d.castShadow = true; hd.add(d); return d; };
     const hat = look.hat ?? 0, c0 = look.cut ?? 0, cut = hat && (c0 === 3 || c0 === 4 || c0 === 5) ? 0 : c0; // tall hair does not fit under a hat
@@ -58,15 +78,21 @@ export class RiderModel {
       if (hat === 1) { dome(R + 0.022, 0.5, hm); const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.012, 14, 1, false, -Math.PI / 2, Math.PI), hm); brim.position.set(0.1, 0.012, 0); brim.scale.set(1.25, 1, 1); brim.rotation.z = -0.12; brim.castShadow = true; hd.add(brim); ball(0.012, 0, R + 0.022, 0, hm); }
       else if (hat === 2) { const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.118, 0.085, 16), hm); crown.position.y = 0.075; crown.castShadow = true; hd.add(crown); const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.185, 0.03, 18, 1, true), hm); (hm as THREE.MeshStandardMaterial).side = THREE.DoubleSide; brim.position.y = 0.03; brim.castShadow = true; hd.add(brim); }
       else { dome(R + 0.024, 0.52, hm); const cuff = new THREE.Mesh(new THREE.TorusGeometry(R + 0.016, 0.02, 8, 18), hm); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.004; hd.add(cuff); ball(0.03, 0, R + 0.04, 0, M(0xf2efe6, 0.9)); } }
-    const neck = cap(0.05, 0.05, skin); neck.position.set(0.53, 0.18, 0); neck.rotation.z = -0.9; T.add(neck);
     const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    // arms: shoulders -> elbows on the deck -> hands. The nose hand (+z) is the inside hand; the other holds the outside rail.
-    // Each is a shoulder group holding an elbow group, so the arm can stroke, reach and drag.
-    const A = this.arms; T.add(A);
-    const arm = (sh: THREE.Vector3, el: THREE.Vector3, hand: THREE.Vector3) => { const S = new THREE.Group(); S.position.copy(sh); const E = new THREE.Group(); E.position.copy(el).sub(sh); limb(S, V(0, 0, 0), E.position.clone(), broad ? 0.05 : 0.04, bare ? skin : suit); const f = hand.clone().sub(el); limb(E, V(0, 0, 0), f, broad ? 0.04 : 0.034, short ? skin : suit); const h = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skin); h.position.copy(f).multiplyScalar(1.07); E.add(h); S.add(E); A.add(S); return { S, E }; };
-    this.armIn = arm(V(0.46, 0.12, 0.118 * sw), V(0.6, -0.02, 0.2), V(0.88, 0.0, 0.1)); this.armOut = arm(V(0.46, 0.12, -0.118 * sw), V(0.56, -0.02, -0.24), V(0.74, 0.0, -0.265));
-    // legs trail off the tail, knees slightly bent, fins up
-    for (const [G, z] of [[this.legL, -0.085], [this.legR, 0.085]] as const) { G.position.set(-0.06, 0.02, z); const th = limb(G, V(0, 0, 0), V(-0.42, -0.02, z * 0.4), curvy ? 0.074 : 0.068, bare ? skin : suit); th.scale.set(1, 1, 1); if (bare && broad) limb(G, V(0.02, 0, 0), V(-0.2, -0.01, z * 0.2), 0.078, suit2); const shin = new THREE.Group(); shin.position.set(-0.42, -0.02, z * 0.4); limb(shin, V(0, 0, 0), V(-0.38, 0.1, 0), 0.046, short ? skin : suit); const calf = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), short ? skin : suit); calf.position.set(-0.12, 0.03, 0); calf.scale.set(1.5, 0.95, 0.95); shin.add(calf); const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.025, 0.17), fin); f.position.set(-0.54, 0.16, 0); f.rotation.z = -0.35; shin.add(f); G.add(shin); (G as any).shin = shin; T.add(G); }
+    taper(T, V(0.5, 0.155, 0), V(0.6, 0.215, 0), [[0, broad ? 0.052 : 0.043], [0.6, broad ? 0.046 : 0.038], [1, broad ? 0.045 : 0.038]], skin);
+    // arms: shoulder -> elbow on the deck -> hand. The nose hand (+z) is the inside hand; the other holds the outside rail.
+    // Each is a shoulder group holding an elbow group, so the arm can stroke, reach and drag. Upper arm fullest at the shoulder, forearm fullest below the elbow, thin at the wrist.
+    const A = this.arms; T.add(A); const ar = broad ? 1 : 0.8;
+    const arm = (sh: THREE.Vector3, el: THREE.Vector3, hand: THREE.Vector3) => { const S = new THREE.Group(); S.position.copy(sh); const E = new THREE.Group(); E.position.copy(el).sub(sh);
+      taper(S, V(0, 0, 0), E.position.clone(), [[0, 0.05 * ar], [0.3, 0.054 * ar], [0.7, 0.045 * ar], [1, 0.04 * ar]], bare ? skin : suit); const f = hand.clone().sub(el); taper(E, V(0, 0, 0), f, [[0, 0.04 * ar], [0.25, 0.044 * ar], [0.75, 0.032 * ar], [1, 0.027 * ar]], short ? skin : suit);
+      const h = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), skin); h.position.copy(f).multiplyScalar(1.1); h.scale.set(1.25, 0.5, 0.9); h.lookAt(h.position.clone().add(f)); h.rotateY(Math.PI / 2); E.add(h); S.add(E); A.add(S); return { S, E }; };
+    const sz = W.sh - 0.035; this.armIn = arm(V(0.45, 0.12, sz), V(0.6, -0.02, sz + 0.03), V(0.88, 0.0, 0.1)); this.armOut = arm(V(0.45, 0.12, -sz), V(0.57, -0.02, -sz - 0.05), V(0.75, 0.0, -0.265));
+    // legs trail off the tail: a full thigh narrowing to the knee, a calf that swells and runs down to a thin ankle, fins on the feet
+    const lr = broad ? 1 : curvy ? 0.98 : 0.9;
+    for (const [G, z] of [[this.legL, -W.hip * 0.5], [this.legR, W.hip * 0.5]] as const) { G.position.set(-0.03, 0.055, z); const knee = V(-0.44, -0.02, z * 0.25);
+      taper(G, V(0, 0, 0), knee, [[0, 0.08 * lr], [0.3, 0.079 * lr], [0.75, 0.06 * lr], [1, 0.051 * lr]], bare ? skin : suit); if (bare && !fem) taper(G, V(0.01, 0, 0), knee.clone().multiplyScalar(0.55), [[0, 0.085], [0.5, 0.084], [1, 0.078]], suit2); else if (short && !bare) taper(G, V(0.01, 0, 0), knee.clone().multiplyScalar(0.5), [[0, 0.083 * lr], [1, 0.074 * lr]], suit);
+      const shin = new THREE.Group(); shin.position.copy(knee); taper(shin, V(0, 0, 0), V(-0.4, 0.085, 0), [[0, 0.048 * lr], [0.28, 0.056 * lr], [0.7, 0.038 * lr], [1, 0.03 * lr]], short ? skin : suit);
+      const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.025, 0.17), fin); f.position.set(-0.56, 0.15, 0); f.rotation.z = -0.35; shin.add(f); G.add(shin); (G as any).shin = shin; T.add(G); }
     B.add(T); B.add(this.board); this.spin.add(B); this.root.add(this.spin);
     this.root.traverse(o => { (o as THREE.Mesh).castShadow = true; });
   }
@@ -77,16 +103,17 @@ export class RiderModel {
    * `more`: stroke 0..1 arms paddling; lean -1..1 toward the rider's right, the body shifts onto that rail; stall 0..1 slid back with the legs down;
    * drag 0..1 the inside hand reaching into the wave face; dive 0..1 arms straight on the nose, one knee on the tail.
    */
-  pose(time: number, kick: number, arch: number, tuck: number, more?: { stroke?: number; lean?: number; stall?: number; drag?: number; dive?: number }) {
-    const st = more?.stroke ?? 0, lean = more?.lean ?? 0, stall = more?.stall ?? 0, drag = more?.drag ?? 0, dive = more?.dive ?? 0, z = this.sideZ;
-    const k = Math.sin(time * 14) * 0.22 * kick; this.legL.rotation.z = k - tuck * 0.15 + stall * 0.28 + dive * 0.1; this.legR.rotation.z = -k - tuck * 0.15 + stall * 0.28 - dive * 0.5;
+  pose(time: number, kick: number, arch: number, tuck: number, more?: { stroke?: number; lean?: number; stall?: number; drag?: number; dive?: number; float?: number }) {
+    const st = more?.stroke ?? 0, lean = more?.lean ?? 0, stall = more?.stall ?? 0, drag = more?.drag ?? 0, dive = more?.dive ?? 0, fl = more?.float ?? 0, z = this.sideZ;
+    const k = Math.sin(time * 14) * 0.13 * kick; this.legL.rotation.z = k - tuck * 0.15 + stall * 0.28 + dive * 0.1 - fl * 0.1; this.legR.rotation.z = -k - tuck * 0.15 + stall * 0.28 - dive * 0.5 - fl * 0.1;
     ((this.legL as any).shin as THREE.Group).rotation.z = -tuck * 0.9 - Math.max(0, k) * 0.6 + stall * 0.35; ((this.legR as any).shin as THREE.Group).rotation.z = -tuck * 0.9 - Math.max(0, -k) * 0.6 + stall * 0.35 - dive * 1.1;
     const T = this.torso; T.rotation.z = arch * 0.08 + stall * 0.07 + dive * 0.16; T.rotation.x = -lean * 0.16; T.position.set(-0.38 - stall * 0.1 + dive * 0.05, 0.1, lean * 0.045);
-    this.head.position.y = 0.24 + arch * 0.02; this.top.position.y = this.head.position.y;
+    this.head.position.y = 0.25 + arch * 0.02; this.top.position.y = this.head.position.y;
     // arms: rest on the deck; alternate strokes when paddling; inside hand off the nose and into the face when dragging; both straight when diving
-    const ph = time * 7.5, sIn = st * (1 - drag) * (1 - dive), I = this.armIn, O = this.armOut;
-    I.S.rotation.set(-0.55 * sIn - drag * 0.75, -drag * 1.15, sIn * (-0.25 + 0.85 * Math.sin(ph)) + dive * 0.25); I.E.rotation.set(0, 0, sIn * (0.35 + 0.35 * Math.cos(ph)) - dive * 0.3); I.E.rotation.y = drag * 0.5;
-    O.S.rotation.set(0.55 * sIn, 0, sIn * (-0.25 + 0.85 * Math.sin(ph + Math.PI)) + dive * 0.25); O.E.rotation.set(0, 0, sIn * (0.35 + 0.35 * Math.cos(ph + Math.PI)) - dive * 0.3);
+    // Paddling is driven by the fins. The inside hand keeps hold of the nose while the outside arm strokes: it reaches forward past the nose, digs down beside the rail and pulls back along it.
+    const ph = time * 5.5, sIn = st * (1 - dive), I = this.armIn, O = this.armOut, reach = Math.sin(ph), dig = Math.max(0, -Math.cos(ph));
+    I.S.rotation.set(-drag * 0.75, -drag * 1.15, dive * 0.25); I.E.rotation.set(0, drag * 0.5, -dive * 0.3);
+    O.S.rotation.set(0, sIn * 0.35 * reach, sIn * (-0.1 - 0.35 * dig) + dive * 0.25); O.E.rotation.set(0, sIn * (0.25 + 0.5 * reach), -sIn * 0.5 * dig - dive * 0.3);
     void z;
   }
   dispose() { this.root.traverse(o => (o as THREE.Mesh).geometry?.dispose()); this.mats.forEach(m => m.dispose()); }

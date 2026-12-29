@@ -7,7 +7,7 @@ import type { Session, Surfer } from '../peel/session';
 import { qrot } from '../peel/vec';
 
 export type CamMode = 'chase' | 'beach' | 'high';
-interface Rig { model: RiderModel; ski: THREE.Group; wake: [number, number, number, number][]; wakeT: number; tuck: number; stroke: number; stall: number; drag: number; dive: number; lean: number }
+interface Rig { model: RiderModel; ski: THREE.Group; wake: [number, number, number, number][]; wakeT: number; tuck: number; stroke: number; stall: number; drag: number; dive: number; lean: number; float: number }
 const V = () => new THREE.Vector3();
 
 function skiModel() { // a small rescue ski with a driver, low detail
@@ -40,16 +40,18 @@ export class SurfView {
   constructor(readonly eng: Engine, readonly session: Session, opts: { look?: LookName; quality?: Quality; riders?: Record<string, RiderLook> } = {}) {
     this.water = new PeelWater(eng, session.field, { look: opts.look ?? 'coastal', quality: opts.quality ?? 1 }); this.solids.add(this.sun, this.sun.target, this.hemi); this.focusId = session.surfers[0].id;
     this.solids.add(beach(session));
-    for (const s of session.surfers) { const model = new RiderModel(opts.riders?.[s.id] ?? DEFAULT_LOOK), ski = skiModel(); ski.visible = false; model.setSide(session.opt.side); this.solids.add(model.root, ski); this.rigs.set(s.id, { model, ski, wake: [], wakeT: 0, tuck: 0, stroke: 0, stall: 0, drag: 0, dive: 0, lean: 0 }); }
+    for (const s of session.surfers) { const model = new RiderModel(opts.riders?.[s.id] ?? DEFAULT_LOOK), ski = skiModel(); ski.visible = false; model.setSide(session.opt.side); this.solids.add(model.root, ski); this.rigs.set(s.id, { model, ski, wake: [], wakeT: 0, tuck: 0, stroke: 0, stall: 0, drag: 0, dive: 0, lean: 0, float: 0 }); }
   }
   setLook(l: LookName) { this.water.setLook(l); } setQuality(q: Quality) { this.water.setQuality(q); }
   private placeRider(s: Surfer, rig: Rig, t: number, dt: number) {
     const b = s.board, P = b.p, N = qrot(b.q, [0, 1, 0]), m = rig.model, r = b.ride;
-    m.root.position.set(P[0] - N[0] * b.com, P[1] - N[1] * b.com, P[2] - N[2] * b.com); m.root.quaternion.set(b.q[0], b.q[1], b.q[2], b.q[3]);
+    // Lying still or paddling, the board rides awash and the legs trail level at the surface. The hull sits a little deeper in the physics than a board looks under a rider, so the figure is drawn that much higher: otherwise only a torso and two fin tips show.
+    const afloat = s.phase !== 'ski' && !r.riding && !r.airborne && !r.diving && b.status === 'active'; rig.float += ((afloat ? 1 : 0) - rig.float) * Math.min(1, dt * 4);
+    m.root.position.set(P[0] - N[0] * b.com, P[1] - N[1] * b.com + 0.11 * rig.float, P[2] - N[2] * b.com); m.root.quaternion.set(b.q[0], b.q[1], b.q[2], b.q[3]);
     rig.tuck += ((r.airborne ? 1 : 0) - rig.tuck) * Math.min(1, dt * 8); const on = r.riding || r.airborne, side = this.session.opt.side, wet = s.phase !== 'ski' && b.status === 'active', ease = (cur: number, to: number, rate = 7) => cur + (to - cur) * Math.min(1, dt * rate);
     // The body follows what the rider is doing: arms stroke when paddling, the inside hand trails in the face in the tube and in a stall, the weight slides back to stall and onto the inside rail in a turn.
     rig.stroke = ease(rig.stroke, wet && !on && !r.diving ? Math.min(1, b.effort * 1.4) : 0); rig.stall = ease(rig.stall, on ? b.stallAmount : 0); rig.drag = ease(rig.drag, on && !r.airborne && (r.inBarrel || b.stallAmount > 0.5) ? 1 : 0, 5); rig.dive = ease(rig.dive, r.diving ? 1 : 0, 9); rig.lean = ease(rig.lean, on ? b.controls.lean : 0, 6);
-    m.pose(t, Math.max(b.kickEffort, s.phase === 'ski' ? 0 : b.effort * 0.5), r.riding ? 0.6 : 0.25, rig.tuck, { stroke: rig.stroke, lean: rig.lean, stall: rig.stall, drag: rig.drag, dive: rig.dive }); void side;
+    m.pose(t, Math.max(b.kickEffort, s.phase === 'ski' ? 0 : b.effort * 0.5), r.riding ? 0.6 : 0.25, rig.tuck, { stroke: rig.stroke, lean: rig.lean, stall: rig.stall, drag: rig.drag, dive: rig.dive, float: rig.float }); void side;
     rig.ski.visible = s.phase === 'ski'; if (s.phase === 'ski') { const F = qrot(b.q, [1, 0, 0]), h = Math.atan2(-F[2], F[0]), y = this.session.field.heightAt(P[0] + F[0] * 2.6, P[2] + F[2] * 2.6, t); rig.ski.position.set(P[0] + F[0] * 2.6, y, P[2] + F[2] * 2.6); rig.ski.rotation.set(0, h, 0); }
     // foam trail: a point every few centimetres of travel while the hull is in the water and moving
     if (s.id === this.focusId) { const sp = Math.hypot(b.v[0], b.v[2]); rig.wakeT += dt; if (b.wet > 0.2 && sp > 1.6 && rig.wakeT > 0.05) { rig.wakeT = 0; rig.wake.unshift([P[0], P[1], P[2], t]); if (rig.wake.length > 40) rig.wake.pop(); } while (rig.wake.length && t - rig.wake[rig.wake.length - 1][3] > 4) rig.wake.pop(); }
