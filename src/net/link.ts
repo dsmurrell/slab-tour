@@ -37,10 +37,12 @@ export async function openRoom(code: string, onWire: (w: Wire) => void, onTroubl
     p.on('disconnected', () => { if (!shut && up) setTimeout(() => { if (!shut && !p.destroyed && p.disconnected) p.reconnect(); }, 2000); }); p.on('error', e => { const t = trouble(e.type); if (!up) { clearTimeout(slow); p.destroy(); no(t); } else if (t !== 'offline' && t !== 'no-room') onTrouble(t); });
   });
 }
-export async function joinRoom(code: string): Promise<Wire> {
+/** Joins a room. The meeting point is a free public service that drops the odd connection, so an unreachable one is tried three times before giving up. */
+export async function joinRoom(code: string): Promise<Wire> { for (let n = 0; ; n++) { try { return await joinOnce(code); } catch (t) { if (t !== 'offline' || n >= 2) throw t; await new Promise(r => setTimeout(r, 1200)); } } }
+async function joinOnce(code: string): Promise<Wire> {
   if (local()) { const ch = new BroadcastChannel(PRE + code), me = newCode(); return new Promise((ok, no) => { const t = setTimeout(() => { ch.close(); no('no-room'); }, 3000); ch.addEventListener('message', function f(e) { if (e.data.k === 'in' && e.data.to === me) { clearTimeout(t); ch.removeEventListener('message', f); ok(new LocalWire('host', ch, 'host', me)); } }); ch.postMessage({ k: 'knock', from: me }); }); }
-  const p = await peer(); return new Promise((ok, no) => {
-    let done = false, met = false; const fail = (t: Trouble) => { if (done) return; done = true; clearTimeout(limit); p.destroy(); no(t); }; const limit = setTimeout(() => fail(met ? 'blocked' : 'offline'), 20000); p.on('error', e => fail(trouble(e.type)));
+  const p = await peer(), met0 = 12000; return new Promise((ok, no) => {
+    let done = false, met = false; const fail = (t: Trouble) => { if (done) return; done = true; clearTimeout(limit); p.destroy(); no(t); }; const limit = setTimeout(() => fail(met ? 'blocked' : 'offline'), met0); p.on('error', e => fail(trouble(e.type)));
     p.on('open', () => { if (met) return; met = true; const c = p.connect(PRE + code, { reliable: true, serialization: 'json' }); c.on('open', () => { if (done) return; done = true; clearTimeout(limit); const w = new PeerWire('host', c), shut = w.close.bind(w); w.close = () => { shut(); setTimeout(() => p.destroy(), 400); }; ok(w); }); });
   });
 }
