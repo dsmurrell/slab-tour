@@ -51,6 +51,8 @@ export interface BodyboardInput extends BoardInput {
   station?: number;
   /** 0..1 drive up the face for a turn off the top or a launch (ASSIST, scaled by `assist`). */
   climb?: number;
+  /** Let the wave catch up when far out on the shoulder, 0..1 (ASSIST, scaled by `assist`). */
+  ease?: number;
   /** Upward speed the rider springs for when a rotation is coming, m/s: a small face needs a harder spring for it (ASSIST, scaled by `assist`). 0 = the usual pop. */
   spring?: number;
 }
@@ -167,6 +169,8 @@ export interface BodyboardTuning {
   driveFar: number;
   driveMin: number;
   driveMax: number;
+  /** ASSIST. Most it holds the rider back once well ahead of the curl, m/s^2. */
+  easeAccel: number;
   /** ASSIST. Most it adds shoreward when the rider is falling behind the wave, m/s^2. */
   stationAccel: number;
   /** ASSIST. Most the rider's drive off the bottom adds up the face, m/s^2, and the climbing speed it works up to, m/s at scale 0.45. */
@@ -224,7 +228,7 @@ export function defaultBodyboardTuning(): BodyboardTuning {
     flowDecay: 0.12, flowDecayStart: 0.15,
     heldUnderTime: 0.9, foamHold: 0.5, buryDepth: 0.5, rolledTime: 0.45,
     pivotRate: 2.7, pivotAccel: 11, pivotFade: [0.9, 2.2], carveYaw: 0.9,
-    driveAccel: 5.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, stationAccel: 8, climbAccel: 9, climbSpeed: 2.2,
+    driveAccel: 5.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, easeAccel: 3.5, stationAccel: 8, climbAccel: 9, climbSpeed: 2.2,
     freeAuthority: 0.3, popSpeed: 3.1, popLip: 1.0, popTop: 6, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
     airRate: [14, 13, 11], airAccel: [110, 80, 70], airAlign: 5,
     spinRate: 7, spinAccel: 30, spinRelease: 0.9,
@@ -538,6 +542,12 @@ export class Bodyboard extends Board {
         const want = clamp(peel * (sec < 0 || Number.isFinite(sec) ? mix(tn.driveClose, tn.driveFar, smooth(4, 26, sec)) : tn.driveClose), tn.driveMin * C, tn.driveMax * C);
         const f = c.M * tn.driveAccel * drive * help * clamp((want - this.v[0] * ride.side) / (.35 * C), 0, 1);
         if (f > 0) this.addForce(c, [ride.side * u * f, 0, ride.side * u * tilt * f], [0, 0, 0], 'drive');
+      }
+      // Far out on the flat shoulder there is no wave to ride: drag a hand and let the pocket catch up.
+      const ease = clamp(this.ext.ease || 0, 0, 1), ahead = ride.sectionDistance / c.field.scale;
+      if (ease > 0 && Number.isFinite(ahead) && ahead > 10 && Number.isFinite(ride.peelSpeed)) {
+        const pace = Math.abs(ride.peelSpeed) * mix(1, .7, smooth(10, 30, ahead)), f = c.M * tn.easeAccel * ease * help * smooth(10, 18, ahead) * clamp((this.v[0] * ride.side - pace) / (.5 * C), 0, 1);
+        if (f > 0) this.addForce(c, [-ride.side * u * f, 0, -ride.side * u * tilt * f], [0, 0, 0], 'drive');
       }
       if (station > 0) { const f = c.M * tn.stationAccel * station * help * clamp((-ride.drift - .06 * C) / (.25 * C), 0, 1); if (f > 0) this.addForce(c, [0, 0, f], [0, 0, 0], 'drive'); }
       const climb = clamp(this.ext.climb || 0, 0, 1);

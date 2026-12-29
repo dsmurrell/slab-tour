@@ -27,8 +27,9 @@ npm test         # simulation and career tests
 | Pause | Esc or P | Start | Pause |
 
 Point the stick where you want to go. Drop down the face for speed, turn off the bottom, and drive up into the
-lip to launch. Start a trick early in the air so it finishes before you land. On hollow waves, stall to let
-the barrel catch you, then run for the exit.
+lip to launch. With riding help on, Space on the face climbs and launches for you, and Roll or Flip
+on the face launches and does the trick. Start a trick early in the air so it finishes before you land. On hollow
+waves, hold Stall to sit in the barrel, then let go to run for the exit.
 
 ## How it is built
 

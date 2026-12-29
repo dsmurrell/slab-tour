@@ -75,7 +75,7 @@ export class Pilot {
     // A skip off the chop is not an air: only a spring, or a flight that lasts, takes the rider's mind off the wave.
     this.sincePop = r.popping > 0 ? 0 : this.sincePop + dt; const air = r.airborne && (this.level === 0 || this.wasAir || this.sincePop < 0.4 || r.airTime > (this.mode === 'snap' ? 0.5 : 0.14)) || this.level > 0 && this.wasAir && this.mode === 'air' && this.sincePop < 0.4; // (grazing the lip on the way out is still the same air)
     out.paddle = go; out.kick = go; out.stall = it.stall ? 1 : 0; out.dive = it.dive ? 1 : 0; out.lean = it.sx; out.trim = it.sy;
-    out.pop = 0; out.spin = 0; out.roll = 0; out.flip = 0; out.assist = this.level; out.drive = 0; out.station = 0; out.climb = 0; out.spring = 0;
+    out.pop = 0; out.spin = 0; out.roll = 0; out.flip = 0; out.assist = this.level; out.drive = 0; out.station = 0; out.climb = 0; out.spring = 0; out.ease = 0;
     const now: B4 = [!!it.spin, !!it.roll, !!it.flip, it.go];
     const edge = [now[0] && !this.prev[0], now[1] && !this.prev[1], now[2] && !this.prev[2], now[3] && !this.prev[3]];
     this.prev = now;
@@ -154,7 +154,7 @@ export class Pilot {
       out.kick = 0; out.paddle = 0;
       // Working the wave: kick and pump down the line and stay with it, unless asked to slow down or turn back.
       const slow = it.stall || this.mode === 'cut';
-      out.drive = slow || this.mode === 'climb' && r.sectionDistance > 4 * b.scale ? 0 : 1; out.station = this.mode === 'climb' ? 0 : this.mode === 'snap' ? 2 : slow ? 0.5 : 1; out.climb = this.mode === 'climb' ? 1 : 0;
+      out.drive = slow || this.mode === 'climb' && r.sectionDistance > 4 * b.scale ? 0 : 1; out.station = this.mode === 'climb' ? 0 : this.mode === 'snap' ? 2 : slow ? 0.5 : 1; out.climb = this.mode === 'climb' ? 1 : 0; out.ease = this.mode === 'line' && !this.popArmed ? 1 : 0;
       // Holding the stall under the lip: feather it to sit at a steady depth in the tube. Let go to race for the exit.
       if (it.stall && this.mode === 'line' && r.hollow > 0.3 && r.sectionDistance < 1 * b.scale) { const deep = (r.sectionDistance - T.tubeDeep * b.scale) / (3 * b.scale); out.stall = clamp(0.3 + deep, 0, 1); out.drive = clamp(0.35 - 1.2 * deep, 0, 1); out.station = 1; }
       if (this.mode === 'spin') {
@@ -175,7 +175,7 @@ export class Pilot {
         // Cutback: full stick away from the wave carves round toward the curl; letting go carves back.
         // With the curl close there is no room for a full one: come round as soon as the board has turned back.
         const psi = Math.atan2(r.alongSpeed * side, b.v[2]) * 180 / Math.PI, room = r.sectionDistance / b.scale;
-        if (into > -0.5 && this.clock > 0.25 || this.clock > 2.5 * k + 0.5 || room < 14 && psi < 6 || room < 1) { this.mode = 'back'; this.clock = 0; }
+        if (into > -0.5 && (this.clock < 0.5 || psi < 8) || this.clock > 2.5 * k + 0.5 || room < 14 && psi < 6 || room < 1) { this.mode = 'back'; this.clock = 0; }
         else { out.lean = side * clamp((headingDeg(b) * side - T.cutHd) / 25, -0.4, 1); out.trim = it.sy; return out; }
       }
       if (this.mode === 'back') {

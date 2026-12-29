@@ -142,7 +142,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
     plan: { peak: -32, ride: [[80, .92], [20, 1.4]], back: [[18, 1.5], [20, INF]] },
     peakWidth: 26, fadeWidth: 85, period: 8, lull: 20, first: 10, wander: 6,
     wave: {
-      height: 4.3, curlMax: .1, curlByHeight: .25, collapseEnd: 4.4, faceWidth: 1.4, steepness: .72, hollow: 1, pitchTime: 1.35, shoalLength: 88, swellRatio: .34,
+      height: 4.3, curlMax: .05, curlByHeight: .25, collapseEnd: 3.6, faceWidth: 1.15, steepness: .92, hollow: 1, pitchTime: 1.35, shoalLength: 88, swellRatio: .34,
       peakGain: .08, shoulderFade: .22, reefStrength: .3, reefScale: 96, reefSeed: 5, crestSkew: -.07, chop: 1.25, foamLife: 8,
       setCount: 4, setCountMin: 2, setVariation: .2, gainJitter: .05, setJitter: .5, lipJet: .9,
     },
@@ -176,7 +176,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
     name: 'The Wedge', kind: 'jetty wedge / shorebreak', face: 2.9, look: 'sunset', L: .27,
     notes: 'One huge peak beside the jetty, half as tall again as the swell. Very steep, very short: about 30 m of wall and then it closes onto the sand.',
     plan: { peak: -30, ride: [[30, 1.08], [80, INF]], back: [[6, 2.4], [40, INF]] },
-    peakWidth: 12, fadeWidth: 36, period: 12, lull: 30, first: 12, wander: 3,
+    peakWidth: 12, fadeWidth: 36, period: 11, lull: 20, first: 12, wander: 3,
     wave: {
       height: 5.9, faceWidth: .8, hollow: 1.1, roundness: .7, lipThickness: 1.45, outerFullness: 1.15, pitchTime: 1.0, shoalLength: 44, swellRatio: .22,
       peakGain: .5, shoulderFade: .45, reefStrength: .25, reefSeed: 3, crestSkew: -.2, crestCurve: 1.5, foamLife: 7, troughDepth: .4,
@@ -200,7 +200,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
     name: 'El Frontón', kind: 'lava slab', face: 3.0, look: 'atlantic', L: .42,
     notes: 'Square and very fast with a thick lip. The whole other side of the peak shuts at once.',
     plan: { peak: -52, ride: [[120, 1.85], [40, INF]], back: [[40, INF]] },
-    peakWidth: 22, fadeWidth: 110, period: 12, lull: 35, first: 12, wander: 4,
+    peakWidth: 22, fadeWidth: 110, period: 12, lull: 24, first: 12, wander: 4,
     wave: {
       height: 5.4, hollow: 1.18, roundness: .25, lipThickness: 1.9, outerFullness: 1.3, pitchTime: .9, shoalLength: 46, swellRatio: .24,
       peakGain: .1, shoulderFade: .18, reefStrength: .42, reefScale: 74, reefSeed: 29, crestSkew: -.12, troughDepth: .55, foamLife: 8,
@@ -212,7 +212,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
     name: "Teahupo'o", kind: 'slab', face: 3.4, look: 'coastal', L: .43,
     notes: 'The heaviest barrel: very thick lip, the trough drops below sea level, and the swell appears out of deep water in a few seconds. Slow peel, so the rider can sit deep; it ends in the channel.',
     plan: { peak: -44, ride: [[72, 1.18], [30, 1.6], [40, INF]], back: [[40, INF]] },
-    peakWidth: 26, fadeWidth: 78, period: 14, lull: 36, first: 14, wander: 3,
+    peakWidth: 26, fadeWidth: 78, period: 12, lull: 18, first: 12, wander: 3,
     wave: {
       height: 4.9, hollow: 1.3, roundness: .9, lipThickness: 2.3, outerFullness: 1.4, pitchTime: 1.15, shoalLength: 38, swellRatio: .18, faceWidth: .96,
       peakGain: .12, shoulderFade: .32, reefStrength: .3, reefScale: 90, reefSeed: 11, crestSkew: -.16, crestCurve: 1.8, troughDepth: 1.2, foamLife: 8,
@@ -224,7 +224,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
     name: 'Pipeline', kind: 'reef', face: 3.7, look: 'hawaii', L: .57,
     notes: "PEEL's own wave at 0.6 scale with a defined peak: a long, round, makeable left. Backdoor, the right off the same peak, is fast and usually closes.",
     plan: { peak: -62, ride: [[150, 1.45], [40, INF]], back: [[30, 1.95], [40, INF]] },
-    peakWidth: 30, fadeWidth: 150, period: 13, lull: 40, first: 13, wander: 5,
+    peakWidth: 30, fadeWidth: 150, period: 13, lull: 26, first: 13, wander: 5,
     wave: {
       height: 5.3, hollow: 1.05, roundness: .85, lipThickness: 1.1, shoalLength: 62, swellRatio: .28,
       peakGain: .08, shoulderFade: .15, reefStrength: .42, reefSeed: 12,
