@@ -1,0 +1,17 @@
+// node tools/surfflow.mjs <outdir> [free|heat|both] [WxH]   plays the career's free surf and a whole contest heat in the real game (heat runs at about 4x speed).
+import { chromium } from 'playwright';
+import { still } from './still.mjs';
+const srv = await still();
+const [out, what = 'both', size = '1280x720'] = process.argv.slice(2), [W, Hh] = size.split('x').map(Number);
+const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=metal', '--mute-audio'] }), p = await (await b.newContext({ viewport: { width: W, height: Hh } })).newPage(); let errs = 0;
+p.on('console', m => { if (m.type() === 'error') { errs++; console.log('console:', m.text().slice(0, 300)); } }); p.on('pageerror', e => { errs++; console.log('page:', String(e.stack).slice(0, 500)); });
+await p.goto(`${srv.url}/#test`); await p.waitForFunction('window.ready', null, { timeout: 40000 }); await p.evaluate(() => { localStorage.clear(); app.newCareer('Tester'); });
+const state = () => p.evaluate(() => { const s = app.surf; if (!s) return { screen: app.screenName }; const me = s.heat.session.surfer(s.o.me); return { phase: me.phase, eta: +me.eta.toFixed(1), clock: Math.round(s.heat.clock), tip: document.querySelector('.sh-tip')?.textContent, fps: Math.round(app.fps), screen: app.screenName, status: me.board.status }; });
+const play = async (secs, name, speed = 1) => { await p.evaluate(s => { app.slow = s; }, speed); let k = 0; for (let t = 0; t < secs; t += 0.5) { const st = await state(); if (!st.phase) { console.log('  left the water:', JSON.stringify(st)); break; }
+    if ((st.phase === 'lineup' && st.eta < 2.6 && st.eta > 0) || st.status !== 'active') await p.keyboard.down('Space'); else if (st.phase !== 'lineup') await p.keyboard.up('Space'); if (st.phase === 'inside' && st.status === 'active') await p.keyboard.press('KeyQ');
+    if (Math.round(t * 2) % 24 === 0) { console.log(' ', t, JSON.stringify(st)); await p.screenshot({ path: `${out}/${name}${k++}.png` }); } await p.waitForTimeout(500); } await p.keyboard.up('Space'); await p.evaluate(() => { app.slow = 1; }); };
+if (what !== 'heat') { console.log('free surf'); await p.evaluate(async () => { (await import('/src/ui/liveSurf.ts')).freeSurf(app, 'home', () => { window.cameBack = true; (async () => (await import('/src/ui/beach.ts')).beach(app))(); }); }); await play(40, 'free');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(400); await p.screenshot({ path: `${out}/pause.png` }); await p.getByRole('button', { name: 'Leave the water' }).click(); await p.waitForTimeout(800); console.log('  back:', await p.evaluate('window.cameBack'), JSON.stringify(await state()), 'waves', await p.evaluate('app.career.save.life.waves')); await p.screenshot({ path: `${out}/afterfree.png` }); }
+if (what !== 'free') { console.log('heat'); await p.evaluate(async () => { (await import('/src/ui/contest.ts')).eventScreen(app, async () => (await import('/src/ui/beach.ts')).beach(app)); }); await p.waitForTimeout(500); await p.screenshot({ path: `${out}/event.png` }); await p.getByRole('button', { name: 'Paddle out' }).click(); await p.waitForTimeout(500);
+  await play(140, 'heat', 4); await p.waitForTimeout(1500); console.log('  after heat:', JSON.stringify(await state()), await p.evaluate(() => document.querySelector('.shout')?.textContent)); await p.screenshot({ path: `${out}/result.png` }); }
+console.log('errors', errs); await b.close(); await srv.close();

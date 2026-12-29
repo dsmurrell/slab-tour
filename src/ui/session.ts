@@ -10,6 +10,7 @@ import { btn, chips, clearToast, howTo, KIND, metres, page, pips, plural, scene,
 import { TINT, waveArt } from './art';
 import { waveCard } from './screens';
 import { beach } from './beach';
+import { freeSurf } from './liveSurf';
 
 // ---------------------------------------------------------------- shared with the contest
 /** The wave in front of the player: how big, how good, what it does. */
@@ -33,22 +34,7 @@ export function spotPicker(app: App, back: Back) {
 }
 
 // ---------------------------------------------------------------- the session
-export function openSession(app: App, spotId: string, back: Back) { const s = app.career!.startSession(spotId); app.saveGame(); app.music('ride', 0.4); sessionOffer(app, s, back); }
-function sessionOffer(app: App, s: Session, back: Back) {
-  const c = app.career!, spot = s.spot; clearToast(); scene(app, spot);
-  const o = s.offer()!, warn = waterNote(boardById(c.save.board).core, spot.water), n = s.cards.length;
-  const go = () => { const w = s.take(), train = c.inTraining();
-    app.startRide({ spot, wave: w.wave, seed: w.seed, stats: c.stats(spot, 'training'), look: c.riderLook(), tag: spot.name, box: train.length ? h('div.hudbox', train.slice(0, 2).map(id => h('div', h('b', MOVES[id].name), h('span', `${c.save.training[id] ?? 0} of ${LESSON[MOVES[id].tier].reps}`)))) : undefined, canRestart: false,
-      onDone: (card, ride) => rideOver(app, s, card, ride, back), onQuit: back }); };
-  app.show('session', h('div.screen.dock', h('div.dock-in', h('header.dockhead', btn('Leave', '.small', back, { 'data-back': 1 }), h('div', h('h3', spot.name), h('p', n ? `${plural(n, 'wave')} ridden, best ${Math.max(...s.cards).toFixed(2)}` : spot.tip))),
-    offerCard(o, spot, [btn('Let it go', '.ghost', () => { s.pass(); sessionOffer(app, s, back); }), btn('Take it', '.go', go, { autofocus: true, 'data-sfx': 'start' })], warn || undefined), drills(app))));
-}
-function rideOver(app: App, s: Session, card: Card, ride: Ride, back: Back) {
-  const bill = s.bill, steps = s.submit(card, ride), paid = s.bill - bill, got = steps.filter(x => x.learned); app.saveGame();
-  const extra = h('div.stack', got.map(g => h('div.gotmove', h('b', g.name + ' learned'), h('span', 'You can use it in contests now.'))), drills(app, steps.filter(x => !x.learned)), paid > 0 ? h('p.fine', `You hit the reef. Medical bill: ${money(paid)}.`) : null);
-  waveCard(app, card, ride, { next: () => sessionOffer(app, s, back), nextLabel: 'Next wave', back, backLabel: 'Leave the water', extra: extra.childNodes.length ? extra : undefined });
-  const el = app.screen; if (got.length) setTimeout(() => { if (el?.isConnected) app.sfx('learn'); }, 1700);
-}
+export function openSession(app: App, spotId: string, back: Back) { clearToast(); freeSurf(app, spotId, back); }
 
 // ---------------------------------------------------------------- first visit
 export function firstSteps(app: App) {

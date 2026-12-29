@@ -44,3 +44,10 @@ the barrel catch you, then run for the exit.
   - `shot.mjs`, `hubshot.mjs`, `hubplay.mjs`, `uishot.mjs`, `listen.mjs`: screenshots, scripted play-throughs of every screen and audio measurements (they need the dev server running).
 
 After a change to scoring, run `season.ts par` and paste the `par` line into `RIVAL_CAL` in `src/sim/rivals.ts`.
+
+## Wave and board physics
+
+The water, the breaking wave and the rigid-body board in `src/peel` are a TypeScript port of PEEL
+(https://sadastra.com/peel.html), whose code is released under CC0. The prone bodyboard, the assisted
+controls, trick detection, the rival bot, the eight spots, heats with priority and judging, and online
+rooms are built on top of it. `tools/peel-*.ts` are its headless labs.

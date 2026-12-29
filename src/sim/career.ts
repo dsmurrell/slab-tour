@@ -66,7 +66,7 @@ export interface EventLog { index: number; winner: string; place: number; points
 export interface SeasonLog { season: number; champion: string; rank: number; points: number }
 export interface LifeStats { bestWave: number; bestHeat: number; waves: number; contestWaves: number; barrels: number; /** Metres above the lip. */ biggestAir: number; wipeouts: number; heats: number; heatsWon: number; events: number; eventsWon: number; titles: number; earned: number }
 export interface Save {
-  v: number; seed: number; name: string; look: { suit: string; paint: string; skin: number; hair: number };
+  v: number; seed: number; name: string; look: { suit: string; paint: string; skin: number; hair: number; cut: number; hat: number };
   cash: number; boards: Partial<Record<BoardId, BoardUpgrades>>; board: BoardId; fins: number;
   train: Record<StatKey, number>; learned: MoveId[]; /** Lessons bought, with clean landings so far. */ training: Partial<Record<MoveId, number>>;
   qualified: boolean; /** Qualifier tries so far. */ tries: number; season: number; /** Next tour event, 0..7; 7 means the season is over. */ eventIndex: number;
@@ -76,7 +76,7 @@ export interface Save {
 }
 const freshLife = (): LifeStats => ({ bestWave: 0, bestHeat: 0, waves: 0, contestWaves: 0, barrels: 0, biggestAir: 0, wipeouts: 0, heats: 0, heatsWon: 0, events: 0, eventsWon: 0, titles: 0, earned: 0 });
 const freshSave = (name: string, seed: number): Save => ({
-  v: SAVE_VERSION, seed, name, look: { suit: 'night', paint: 'stock', skin: 1, hair: 1 }, cash: MONEY.start, boards: { [START_BOARD]: noUpgrades() }, board: START_BOARD, fins: 0,
+  v: SAVE_VERSION, seed, name, look: { suit: 'night', paint: 'stock', skin: 1, hair: 1, cut: 1, hat: 0 }, cash: MONEY.start, boards: { [START_BOARD]: noUpgrades() }, board: START_BOARD, fins: 0,
   train: { speed: 0, turn: 0, pop: 0, hold: 0, balance: 0 }, learned: [...START_MOVES], training: {}, qualified: false, tries: 0, season: 1, eventIndex: 0, event: null, points: {}, log: [], lastRank: FIELD,
   reached: 0, sessions: 0, life: freshLife(), history: [],
 });
@@ -158,6 +158,11 @@ export class Heat {
     if (!this.riding) return; this.riding = null; const n = noteRide(card, ride); this.notes.push(n);
     this.runTo(Math.min(HEAT.seconds, this.clock + HEAT.rideSeconds)); this.post(this.clock, YOU, round2(n.score)); this.nextSet();
   }
+  /** Books a heat that was surfed live in one line-up: every rider's scored waves on the heat clock, and the player's ride notes. */
+  live(waves: { t: number; id: string; score: number }[], notes: RideNote[]) {
+    if (this.done) return; this.ticker.length = 0; for (const sc of this.scores.values()) sc.length = 0; this.next = this.feed.length;
+    for (const w of [...waves].sort((a, b) => a.t - b.t)) if (this.scores.has(w.id)) this.post(w.t, w.id, round2(clamp(w.score, 0, 10))); this.notes.push(...notes); this.riding = this.cur = null; this.clock = HEAT.seconds; this.done = true;
+  }
   /** Leave early. The other riders finish the heat; waves already scored still count. */
   end() { if (this.done) return; this.riding = this.cur = null; this.runTo(HEAT.seconds); this.done = true; }
   private nextSet() { this.set++; if (this.set >= HEAT.sets || this.wavesLeft <= 0) this.end(); else this.runTo(Math.max(this.clock, this.times[this.set])); }
@@ -236,7 +241,7 @@ export class Career {
   /** Colours in the shape the rider model wants. */
   riderLook() {
     const l = this.save.look, b = boardById(this.save.board), s = SUITS.find(x => x.id === l.suit) ?? SUITS[0], p = BOARD_PAINTS.find(x => x.id === l.paint)?.paint ?? b;
-    return { deck: p.deck, slick: p.slick, rail: p.rail, suit: s.suit, suit2: s.suit2, skin: SKINS[l.skin], hair: HAIRS[l.hair], fins: p.rail, tail: b.tail };
+    return { deck: p.deck, slick: p.slick, rail: p.rail, suit: s.suit, suit2: s.suit2, skin: SKINS[l.skin], hair: HAIRS[l.hair], fins: p.rail, tail: b.tail, cut: l.cut, hat: l.hat, hatColor: s.suit2 };
   }
   /** Multipliers and usable moves for a ride. Moves in training only work in 'training'. */
   stats(spot: Spot, mode: 'contest' | 'training'): RiderStats {
@@ -283,6 +288,10 @@ export class Career {
       out.push({ id, name: MOVES[id].name, landed, need, learned });
     }
     return out;
+  }
+  /** A wave ridden in a live free surf: goes in the record book and counts toward the moves being practised. */
+  liveRide(n: RideNote, landed: { id: MoveId; clean: boolean }[]): TrainingStep[] {
+    this.record(n, false); return this.practise({ moves: landed.map(m => ({ id: m.id, name: MOVES[m.id].name, pts: 0, q: 1, t: 0, note: m.clean ? undefined : 'sketchy landing' })) } as unknown as Card);
   }
   unlockedSpots(): Spot[] { return SPOTS.slice(0, this.save.reached + 1); }
   startSession(spotId: string): Session { const spot = this.unlockedSpots().find(x => x.id === spotId) ?? SPOTS[0]; return new Session(this, spot, this.seedFor('free', this.save.sessions++)); }
@@ -396,7 +405,7 @@ const obj = (x: unknown) => (isObj(x) ? x : {});
 const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 const BIG = 1e9, isRider = (x: unknown): x is string => typeof x === 'string' && (x === YOU || !!rivalById(x));
 function cleanLook(x: unknown): Save['look'] {
-  const l = obj(x); return { suit: SUITS.find(s => s.id === l.suit)?.id ?? SUITS[0].id, paint: BOARD_PAINTS.find(p => p.id === l.paint)?.id ?? BOARD_PAINTS[0].id, skin: int(l.skin, 0, SKINS.length - 1, 1), hair: int(l.hair, 0, HAIRS.length - 1, 1) };
+  const l = obj(x); return { suit: SUITS.find(s => s.id === l.suit)?.id ?? SUITS[0].id, paint: BOARD_PAINTS.find(p => p.id === l.paint)?.id ?? BOARD_PAINTS[0].id, skin: int(l.skin, 0, SKINS.length - 1, 1), hair: int(l.hair, 0, HAIRS.length - 1, 1), cut: int(l.cut, 0, 7, 1), hat: int(l.hat, 0, 3, 0) };
 }
 /** Rebuilds a save field by field from known ids and ranges, so nothing unexpected gets through. */
 function cleanSave(o: Record<string, unknown>): Save {

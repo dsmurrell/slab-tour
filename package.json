@@ -6,6 +6,7 @@
   "dependencies": {
     "@fontsource/bricolage-grotesque": "6.0.1",
     "@fontsource/figtree": "6.0.0",
+    "peerjs": "1.5.5",
     "three": "0.187.0"
   },
   "devDependencies": {

@@ -11,6 +11,8 @@ import { boardById } from '../sim/gear';
 import { ask, btn, calm, choice, forgetCash, page, scene, slider, swatch, type Back, type Kid } from './kit';
 import { riderArt } from './art';
 import { beach } from './beach';
+import { CUTS, HATS } from '../render/riderModel';
+import { online, joinCodeInAddress } from './online';
 import { firstSteps } from './session';
 export { beach, openPlace, placeBadges, type PlaceId } from './beach';
 
@@ -58,8 +60,10 @@ export function title(app: App) {
   app.show('title', h('div.screen.title', h('div', h('h1', NAME[0], h('em', NAME[1])), h('p.tagline', 'Bodyboard the heaviest waves on Earth. Train your moves, shape your board, win the world tour.'), c ? riderLine(c.save, c) : null,
     h('div.row', c ? btn('Continue', '.go', () => beach(app), { autofocus: true }) : null,
       btn('New career', c ? '.ghost' : '.go', () => (c ? ask(app, { title: 'Start again?', text: `This replaces ${c.save.name}'s career, with all its money, boards and results. You cannot get it back.`, yes: 'Replace it', danger: true, onYes: fresh, onNo: home }) : fresh()), { autofocus: !c }),
-      btn('Settings', '.ghost', () => settings(app, home)), btn('Controls', '.ghost', () => controls(app, home))))));
+      btn('Surf with friends', '.ghost', () => online(app, home)), btn('Settings', '.ghost', () => settings(app, home)), btn('Controls', '.ghost', () => controls(app, home))))));
+  const code = joinCodeInAddress(); if (code && !joinSeen) { joinSeen = true; online(app, home, code); }
 }
+let joinSeen = false;
 
 // ---------------------------------------------------------------- new career and rider look
 type Look = Save['look'];
@@ -81,10 +85,11 @@ export function lookEditor(app: App, name: string, look: Look, set: (name: strin
   return h('div.looks', h('div.lookleft', art, h('div.namebox', h('label', 'Name'), h('div.row', inp, shuffle))),
     h('div.stack', group('Wetsuit', SUITS.map(s => ({ colours: [s.suit, s.suit2], name: s.name, put: { suit: s.id }, on: () => l.suit === s.id })), 'suit'),
       group('Board colours', BOARD_PAINTS.map(p => { const c = p.paint ?? b; return { colours: [c.deck, c.slick, c.rail], name: p.name, put: { paint: p.id }, on: () => l.paint === p.id }; }), 'paint'),
-      group('Skin', SKINS.map((c, i) => ({ colours: [c], name: `Skin tone ${i + 1}`, put: { skin: i }, on: () => l.skin === i })), 'skin'), group('Hair', HAIRS.map((c, i) => ({ colours: [c], name: ['Black', 'Dark brown', 'Light brown', 'Blond', 'Red'][i], put: { hair: i }, on: () => l.hair === i })), 'hair')));
+      group('Skin', SKINS.map((c, i) => ({ colours: [c], name: `Skin tone ${i + 1}`, put: { skin: i }, on: () => l.skin === i })), 'skin'), group('Hair', HAIRS.map((c, i) => ({ colours: [c], name: ['Black', 'Dark brown', 'Light brown', 'Blond', 'Red'][i], put: { hair: i }, on: () => l.hair === i })), 'hair'),
+      h('div.lookrow', h('label', 'Haircut'), choice('cut', '', CUTS.map((n, i) => ({ v: i, name: n })), l.cut, v => { l = { ...l, cut: v }; set(nm, l); })), h('div.lookrow', h('label', 'Hat'), choice('hat', '', HATS.map((n, i) => ({ v: i, name: n })), l.hat, v => { l = { ...l, hat: v }; set(nm, l); }))));
 }
 export function newCareer(app: App) {
-  let name = FIRST[Math.floor(Math.random() * FIRST.length)], look: Look = { suit: 'night', paint: 'stock', skin: 1, hair: 1 };
+  let name = FIRST[Math.floor(Math.random() * FIRST.length)], look: Look = { suit: 'night', paint: 'stock', skin: 1, hair: 1, cut: 1 + Math.floor(Math.random() * 6), hat: 0 };
   const start = () => { const c = app.newCareer(name); c.setLook(look); app.saveGame(); forgetCash(); app.sfx('start'); firstSteps(app); };
   page(app, { name: 'new', title: 'Your rider', sub: 'You can change all of this later, in the van.', cash: false, back: () => title(app), body: () => lookEditor(app, name, look, (n, l) => { name = n; look = l; }, start), foot: () => btn('Start career', '.go', start, { autofocus: true, 'data-sfx': 'none' }) });
 }
@@ -120,6 +125,9 @@ export function settingsPanel(app: App): Kid {
   const s = app.settings, on = <K extends keyof typeof s>(k: K) => (v: (typeof s)[K]) => { s[k] = v; app.applySettings(); }, yes = [{ v: true, name: 'On' }, { v: false, name: 'Off' }];
   return h('div.fields', slider('v-master', 'Overall volume', s.master, on('master')), slider('v-sfx', 'Sound effects', s.sfx, v => { on('sfx')(v); app.sfx('select'); }), slider('v-music', 'Music', s.music, on('music')),
     choice('quality', 'Graphics', [{ v: 0 as 0 | 1 | 2, name: 'Low' }, { v: 1, name: 'Medium' }, { v: 2, name: 'High' }], s.quality, on('quality')), h('p.fine', 'Choose a lower setting if the game does not run smoothly.'),
+    choice('assist', 'Riding help', yes, s.assist, on('assist')), h('p.fine', 'On: your rider holds a line on the wave, points at the open face when you paddle, and one press does a whole duck dive. Off: every lean is yours.'),
+    choice('paddle', 'Getting back out', [{ v: false, name: 'Jet ski' }, { v: true, name: 'Paddle' }], s.paddle, on('paddle')), h('p.fine', 'Paddle: make your own way back through the white water, duck-diving the waves, as in a real contest.'),
+    choice('heat', 'Heat length', [{ v: 'quick' as 'quick' | 'club' | 'pro', name: '6 min' }, { v: 'club', name: '10 min' }, { v: 'pro', name: '20 min' }], s.heat, on('heat')),
     choice('coach', 'Coaching hints', yes, s.coach, on('coach')), choice('shake', 'Screen shake', yes, s.shake, on('shake')));
 }
 export function settings(app: App, back: Back) { page(app, { name: 'settings', title: 'Settings', cash: false, back, body: () => settingsPanel(app) }); }

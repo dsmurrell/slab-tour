@@ -81,7 +81,6 @@ export function ask(app: App, o: { title: string; text: string; yes: string; no?
 }
 
 // ----- the scene behind the menus
-let sceneKey = '';
 /** Shows a bot riding `spot` behind the current screen, in the player's colours. Does nothing if that is already running. */
-export function scene(app: App, spot: Spot = SPOTS[0]) { const look = app.career?.riderLook(), key = spot.id + JSON.stringify(look ?? 0); if (!app.hubOn && !app.opts && app.bot && app.view?.spot.id === spot.id && key === sceneKey) return; sceneKey = key; app.demo(spot, look); }
+export function scene(app: App, spot: Spot = SPOTS[0]) { const look = app.career?.riderLook(), key = spot.id + JSON.stringify(look ?? 0); if (!app.hubOn && !app.surf && app.attractKey === key) return; app.demo(spot, look); }
 export const swatch = (key: string, colours: number[], name: string, on: boolean, pick: () => void) => h<'button'>('button.swatch', { type: 'button', 'data-k': key, 'aria-pressed': String(on), 'aria-label': name, title: name, onclick: pick }, colours.map(c => h('i', { style: { background: hex(c) } })));
