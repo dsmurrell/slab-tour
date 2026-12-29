@@ -11,7 +11,7 @@ import { boardById } from '../sim/gear';
 import { ask, btn, calm, choice, forgetCash, page, scene, slider, swatch, type Back, type Kid } from './kit';
 import { riderArt } from './art';
 import { beach } from './beach';
-import { CUTS, HATS } from '../render/riderModel';
+import { CUTS, HATS, BUILDS, OUTFITS } from '../render/riderModel';
 import { online, joinCodeInAddress } from './online';
 import { firstSteps } from './session';
 export { beach, openPlace, placeBadges, type PlaceId } from './beach';
@@ -86,10 +86,10 @@ export function lookEditor(app: App, name: string, look: Look, set: (name: strin
     h('div.stack', group('Wetsuit', SUITS.map(s => ({ colours: [s.suit, s.suit2], name: s.name, put: { suit: s.id }, on: () => l.suit === s.id })), 'suit'),
       group('Board colours', BOARD_PAINTS.map(p => { const c = p.paint ?? b; return { colours: [c.deck, c.slick, c.rail], name: p.name, put: { paint: p.id }, on: () => l.paint === p.id }; }), 'paint'),
       group('Skin', SKINS.map((c, i) => ({ colours: [c], name: `Skin tone ${i + 1}`, put: { skin: i }, on: () => l.skin === i })), 'skin'), group('Hair', HAIRS.map((c, i) => ({ colours: [c], name: ['Black', 'Dark brown', 'Light brown', 'Blond', 'Red'][i], put: { hair: i }, on: () => l.hair === i })), 'hair'),
-      h('div.lookrow', h('label', 'Haircut'), choice('cut', '', CUTS.map((n, i) => ({ v: i, name: n })), l.cut, v => { l = { ...l, cut: v }; set(nm, l); })), h('div.lookrow', h('label', 'Hat'), choice('hat', '', HATS.map((n, i) => ({ v: i, name: n })), l.hat, v => { l = { ...l, hat: v }; set(nm, l); }))));
+      h('div.lookrow', h('label', 'Haircut'), choice('cut', '', CUTS.map((n, i) => ({ v: i, name: n })), l.cut, v => { l = { ...l, cut: v }; set(nm, l); })), h('div.lookrow', h('label', 'Hat'), choice('hat', '', HATS.map((n, i) => ({ v: i, name: n })), l.hat, v => { l = { ...l, hat: v }; set(nm, l); })), h('div.lookrow', h('label', 'Build'), choice('build', '', BUILDS.map((n, i) => ({ v: i, name: n })), l.build, v => { l = { ...l, build: v }; set(nm, l); })), h('div.lookrow', h('label', 'Wears'), choice('outfit', '', OUTFITS.map((n, i) => ({ v: i, name: n })), l.outfit, v => { l = { ...l, outfit: v }; set(nm, l); }))));
 }
 export function newCareer(app: App) {
-  let name = FIRST[Math.floor(Math.random() * FIRST.length)], look: Look = { suit: 'night', paint: 'stock', skin: 1, hair: 1, cut: 1 + Math.floor(Math.random() * 6), hat: 0 };
+  let name = FIRST[Math.floor(Math.random() * FIRST.length)], look: Look = { suit: 'night', paint: 'stock', skin: 1, hair: 1, cut: 1 + Math.floor(Math.random() * 6), hat: 0, build: Math.floor(Math.random() * 3), outfit: 2 };
   const start = () => { const c = app.newCareer(name); c.setLook(look); app.saveGame(); forgetCash(); app.sfx('start'); firstSteps(app); };
   page(app, { name: 'new', title: 'Your rider', sub: 'You can change all of this later, in the van.', cash: false, back: () => title(app), body: () => lookEditor(app, name, look, (n, l) => { name = n; look = l; }, start), foot: () => btn('Start career', '.go', start, { autofocus: true, 'data-sfx': 'none' }) });
 }

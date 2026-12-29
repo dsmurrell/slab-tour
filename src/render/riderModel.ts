@@ -1,13 +1,15 @@
 // The rider and board, built from simple shapes. Local axes: +X nose, +Y up off the deck, +Z rider's right.
 import * as THREE from 'three';
-export interface RiderLook { deck: number; slick: number; rail: number; suit: number; suit2: number; skin: number; hair: number; fins: number; tail?: 'crescent' | 'bat'; /** Haircut, an index into CUTS. */ cut?: number; /** 0 none, then an index into HATS. */ hat?: number; hatColor?: number; }
+export interface RiderLook { deck: number; slick: number; rail: number; suit: number; suit2: number; skin: number; hair: number; fins: number; tail?: 'crescent' | 'bat'; /** Haircut, an index into CUTS. */ cut?: number; /** 0 none, then an index into HATS. */ hat?: number; hatColor?: number; /** Body shape, an index into BUILDS. */ build?: number; /** What they surf in, an index into OUTFITS. */ outfit?: number; }
 export const CUTS = ['Short', 'Shaggy', 'Long', 'Top knot', 'Mohawk', 'Curls', 'Ponytail', 'Shaved'] as const;
+export const BUILDS = ['Broad', 'Curvy', 'Lean'] as const;
+export const OUTFITS = ['Full wetsuit', 'Spring suit', 'Swimwear'] as const;
 export const HATS = ['No hat', 'Cap', 'Bucket hat', 'Beanie'] as const;
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 const SKIN_TONES = [0xf0c8a0, 0xd9a27a, 0xb07a4f, 0x8a5a3a, 0x5c3a24], HAIR_TONES = [0x1b1512, 0x3a2a1c, 0x8a5a2b, 0xd9b36a, 0xa83f24, 0xe8e2d0, 0x2f6fd0, 0xe0508a], SUIT_TONES = [0x16202c, 0x22303a, 0x101014, 0x2a1c3a, 0x0f2a2a, 0x3a1a1a], HAT_TONES = [0xf2efe6, 0xff5a3c, 0xffd23f, 0x1fb6a6, 0x2f6fd0, 0x16202c, 0xe0508a];
 /** A look of their own for a rider who has not chosen one (rivals, bots), fixed by their id. About one in three wears a hat. */
 export function lookFor(id: string, base: RiderLook = DEFAULT_LOOK): RiderLook { const h = hash(id), pick = <T>(a: readonly T[], shift: number) => a[(h >>> shift) % a.length], hat = (h >>> 20) % 3 === 0 ? 1 + ((h >>> 23) % 3) : 0;
-  return { ...base, skin: pick(SKIN_TONES, 0), hair: pick(HAIR_TONES, 4), suit: pick(SUIT_TONES, 8), deck: pick(HAT_TONES, 11), rail: pick(HAT_TONES, 14), fins: pick(HAT_TONES, 14), cut: (h >>> 17) % CUTS.length, hat, hatColor: pick(HAT_TONES, 26) }; }
+  return { ...base, skin: pick(SKIN_TONES, 0), hair: pick(HAIR_TONES, 4), suit: pick(SUIT_TONES, 8), deck: pick(HAT_TONES, 11), rail: pick(HAT_TONES, 14), fins: pick(HAT_TONES, 14), cut: (h >>> 17) % CUTS.length, hat, hatColor: pick(HAT_TONES, 26), build: (h >>> 5) % 3, outfit: [2, 2, 1, 0, 2, 1][(h >>> 11) % 6] }; }
 export const DEFAULT_LOOK: RiderLook = { deck: 0xffd23f, slick: 0x1a1a22, rail: 0xff5a3c, suit: 0x16202c, suit2: 0x1fb6a6, skin: 0xd9a27a, hair: 0x3a2a1c, fins: 0xff5a3c };
 const cap = (r: number, l: number, m: THREE.Material) => new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 4, 10), m);
 function limb(parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material) { const d = b.clone().sub(a), l = d.length(), c = cap(r, Math.max(0.01, l - r * 0.6), m); c.position.copy(a).addScaledVector(d, 0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); c.castShadow = true; parent.add(c); return c; }
@@ -28,9 +30,17 @@ export class RiderModel {
     for (const m of [core, top, bot]) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); if (x > 0.1) p.setY(i, p.getY(i) + Math.pow((x - 0.1) / 0.43, 2) * 0.035); } m.geometry.computeVertexNormals(); m.castShadow = true; this.board.add(m); }
     // rider, prone: hips near the tail, chest up on the elbows
     const B = this.body, T = this.torso; T.position.set(-0.38, 0.1, 0);
-    const chest = cap(0.125, 0.3, suit); chest.rotation.z = Math.PI / 2 - 0.2; chest.position.set(0.3, 0.085, 0); chest.scale.set(1, 1, 1.3); T.add(chest);
-    const band = cap(0.128, 0.05, suit2); band.rotation.z = Math.PI / 2 - 0.2; band.position.set(0.37, 0.1, 0); band.scale.set(1, 1, 1.31); T.add(band);
-    const hips = cap(0.115, 0.14, suit); hips.rotation.z = Math.PI / 2; hips.position.set(0.02, 0.03, 0); hips.scale.set(1, 1, 1.25); T.add(hips);
+    // An athlete's shape: shoulders wider than the waist, a waist narrower than the hips, long toned limbs. `build` moves those proportions; `outfit` decides what is suit and what is skin.
+    const build = look.build ?? 0, fit = look.outfit ?? 0, broad = build === 0, curvy = build === 1, bare = fit === 2, short = fit >= 1;
+    const sw = broad ? 1.5 : curvy ? 1.22 : 1.3, ww = broad ? 1.02 : curvy ? 0.88 : 0.92, hw2 = broad ? 1.14 : curvy ? 1.42 : 1.16, torsoM = bare ? skin : suit;
+    const chest = cap(broad ? 0.122 : 0.108, 0.16, torsoM); chest.rotation.z = Math.PI / 2 - 0.24; chest.position.set(0.37, 0.1, 0); chest.scale.set(1, 1, sw); T.add(chest);
+    const waist = cap(0.098, 0.16, torsoM); waist.rotation.z = Math.PI / 2 - 0.12; waist.position.set(0.19, 0.055, 0); waist.scale.set(0.92, 1, ww); T.add(waist);
+    const hips = cap(0.112, 0.1, bare || short ? suit2 : suit); hips.rotation.z = Math.PI / 2; hips.position.set(0.02, 0.035, 0); hips.scale.set(1, 1, hw2); T.add(hips);
+    for (const z of [-1, 1]) { const g = new THREE.Mesh(new THREE.SphereGeometry(curvy ? 0.098 : 0.088, 12, 9), bare || short ? suit2 : suit); g.position.set(-0.02, 0.075, z * (curvy ? 0.075 : 0.062)); g.scale.set(1.15, 0.9, 1); T.add(g);
+      const sho = new THREE.Mesh(new THREE.SphereGeometry(broad ? 0.068 : 0.054, 10, 8), bare ? skin : suit); sho.position.set(0.455, 0.125, z * 0.118 * sw); T.add(sho); }
+    if (!bare) { const band = cap((broad ? 0.122 : 0.108) + 0.003, 0.04, suit2); band.rotation.z = Math.PI / 2 - 0.24; band.position.set(0.4, 0.108, 0); band.scale.set(1, 1, sw + 0.01); T.add(band); }
+    else if (!broad) { const topB = cap(0.111, 0.05, suit2); topB.rotation.z = Math.PI / 2 - 0.24; topB.position.set(0.4, 0.108, 0); topB.scale.set(1, 1, sw + 0.01); T.add(topB); }
+    else if (build === 0) { for (const z of [-1, 1]) { const pec = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), skin); pec.position.set(0.4, 0.07, z * 0.075); pec.scale.set(1.1, 0.7, 1.15); T.add(pec); } }
     this.head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 10), skin); this.head.position.set(0.62, 0.24, 0); T.add(this.head);
     // hair and hat: a group on the head whose +y is the crown and -x the back of the head
     const hd = new THREE.Group(); hd.position.copy(this.head.position); hd.rotation.z = 0.5; T.add(hd); this.top = hd;
@@ -53,10 +63,10 @@ export class RiderModel {
     // arms: shoulders -> elbows on the deck -> hands. The nose hand (+z) is the inside hand; the other holds the outside rail.
     // Each is a shoulder group holding an elbow group, so the arm can stroke, reach and drag.
     const A = this.arms; T.add(A);
-    const arm = (sh: THREE.Vector3, el: THREE.Vector3, hand: THREE.Vector3) => { const S = new THREE.Group(); S.position.copy(sh); const E = new THREE.Group(); E.position.copy(el).sub(sh); limb(S, V(0, 0, 0), E.position.clone(), 0.045, suit); const f = hand.clone().sub(el); limb(E, V(0, 0, 0), f, 0.04, suit); const h = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skin); h.position.copy(f).multiplyScalar(1.07); E.add(h); S.add(E); A.add(S); return { S, E }; };
-    this.armIn = arm(V(0.46, 0.12, 0.15), V(0.6, -0.02, 0.2), V(0.88, 0.0, 0.1)); this.armOut = arm(V(0.46, 0.12, -0.15), V(0.56, -0.02, -0.24), V(0.74, 0.0, -0.265));
+    const arm = (sh: THREE.Vector3, el: THREE.Vector3, hand: THREE.Vector3) => { const S = new THREE.Group(); S.position.copy(sh); const E = new THREE.Group(); E.position.copy(el).sub(sh); limb(S, V(0, 0, 0), E.position.clone(), broad ? 0.05 : 0.04, bare ? skin : suit); const f = hand.clone().sub(el); limb(E, V(0, 0, 0), f, broad ? 0.04 : 0.034, short ? skin : suit); const h = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skin); h.position.copy(f).multiplyScalar(1.07); E.add(h); S.add(E); A.add(S); return { S, E }; };
+    this.armIn = arm(V(0.46, 0.12, 0.118 * sw), V(0.6, -0.02, 0.2), V(0.88, 0.0, 0.1)); this.armOut = arm(V(0.46, 0.12, -0.118 * sw), V(0.56, -0.02, -0.24), V(0.74, 0.0, -0.265));
     // legs trail off the tail, knees slightly bent, fins up
-    for (const [G, z] of [[this.legL, -0.085], [this.legR, 0.085]] as const) { G.position.set(-0.06, 0.02, z); limb(G, V(0, 0, 0), V(-0.4, -0.02, z * 0.4), 0.07, suit); const shin = new THREE.Group(); shin.position.set(-0.4, -0.02, z * 0.4); limb(shin, V(0, 0, 0), V(-0.36, 0.1, 0), 0.052, suit); const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.025, 0.17), fin); f.position.set(-0.52, 0.16, 0); f.rotation.z = -0.35; shin.add(f); G.add(shin); (G as any).shin = shin; T.add(G); }
+    for (const [G, z] of [[this.legL, -0.085], [this.legR, 0.085]] as const) { G.position.set(-0.06, 0.02, z); const th = limb(G, V(0, 0, 0), V(-0.42, -0.02, z * 0.4), curvy ? 0.074 : 0.068, bare ? skin : suit); th.scale.set(1, 1, 1); if (bare && broad) limb(G, V(0.02, 0, 0), V(-0.2, -0.01, z * 0.2), 0.078, suit2); const shin = new THREE.Group(); shin.position.set(-0.42, -0.02, z * 0.4); limb(shin, V(0, 0, 0), V(-0.38, 0.1, 0), 0.046, short ? skin : suit); const calf = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), short ? skin : suit); calf.position.set(-0.12, 0.03, 0); calf.scale.set(1.5, 0.95, 0.95); shin.add(calf); const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.025, 0.17), fin); f.position.set(-0.54, 0.16, 0); f.rotation.z = -0.35; shin.add(f); G.add(shin); (G as any).shin = shin; T.add(G); }
     B.add(T); B.add(this.board); this.spin.add(B); this.root.add(this.spin);
     this.root.traverse(o => { (o as THREE.Mesh).castShadow = true; });
   }

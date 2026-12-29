@@ -35,7 +35,7 @@ export function beach(app: App) {
   const fresh = !app.hub || app.hub.spot.id !== sp.id, hub = app.enterHub(sp, c.riderLook()); hub.setBadges([...badge]); if (fresh) hub.standAt(lastPlace === 'water' || lastPlace === 'van' ? 'contest' : lastPlace);
   const text: Record<PlaceId, [string, string]> = {
     contest: [ev ? ev.title : `Season ${s.season + 1}`, ev ? (ev.kind === 'qualifier' ? `Top ${ev.advance} of ${ev.heat.length} join the world tour` : `${ev.roundName} at ${sp.name}`) : 'A new season is ready to start'],
-    water: ['Paddle out', drill.length ? `Practising ${drill[0].move.name}, ${drill[0].landed} of ${drill[0].reps}` : `Free surf. ${plural(c.unlockedSpots().length, 'break')} open`],
+    water: ['Paddle out', drill.length ? `Practising ${drill[0].move.name}, ${drill[0].landed} of ${drill[0].reps}` : 'Free surf at any break'],
     coach: ['Coach', drill.length ? `${plural(drill.length, 'move')} in training` : open.length ? (open.some(l => l.affordable) ? `${plural(open.filter(l => l.affordable).length, 'lesson')} you can afford` : `Next lesson ${money(Math.min(...open.map(l => l.price)))}`) : 'All moves learned'],
     shop: ['Surf shop', newGear(c) ? 'New gear within your budget' : next || c.shopBoards().some(x => !x.owned) ? 'Boards and fins' : 'You own everything here'],
     shaper: ['Shaper', done === all ? `Your ${b.name} is finished` : `Your ${b.name}: ${done} of ${all} upgrades`],

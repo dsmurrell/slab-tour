@@ -28,9 +28,10 @@ export function drills(app: App, done: TrainingStep[] = [], how = true) {
 // ---------------------------------------------------------------- choosing a break
 export function spotPicker(app: App, back: Back) {
   const c = app.career!, open = new Set(c.unlockedSpots().map(s => s.id)), last = c.save.reached;
-  page(app, { name: 'water', title: 'Free surf', sub: 'No judges. Take your time and practise.', back, body: () => [drills(app, [], false),
-    h('div.breaks', SPOTS.map((s, i) => h<'button'>('button.break', { type: 'button', disabled: !open.has(s.id), autofocus: i === last, onclick: () => openSession(app, s.id, () => spotPicker(app, back)) },
-      waveArt(s.wave.H, s.wave.hollow, TINT[s.look]), h('span.break-in', h('b', s.name), h('small', i ? s.place : 'Home break'), h('span', open.has(s.id) ? `${KIND[s.wave.kind]}, ${metres(s.wave.H)}` : 'Reach this tour stop to unlock')))))] });
+  const HARD = ['Gentle', 'Gentle', 'Punchy', 'Punchy', 'Heavy', 'Heavy', 'Experts only', 'Experts only'];
+  page(app, { name: 'water', title: 'Free surf', sub: 'No judges. Every break is open to try. Waves count toward lessons and records only at breaks your tour has reached.', back, body: () => [drills(app, [], false),
+    h('div.breaks', SPOTS.map((s, i) => h<'button'>('button.break' + (open.has(s.id) ? '' : '.ahead'), { type: 'button', autofocus: i === last, onclick: () => openSession(app, s.id, () => spotPicker(app, back)) },
+      waveArt(s.wave.H, s.wave.hollow, TINT[s.look]), h('span.break-in', h('b', s.name), h('small', i ? s.place : 'Home break'), h('span', `${KIND[s.wave.kind]}, ${metres(s.wave.H)} · ${HARD[i] ?? 'Heavy'}`), open.has(s.id) ? null : h('em', 'Not on your tour yet: just for fun')))))] });
 }
 
 // ---------------------------------------------------------------- the session

@@ -1,3 +1,4 @@
+import { SPOTS } from '../sim/spots';
 // The career's time in the water on the force-based wave: free surfs and contest heats, live in one line-up.
 import { h } from './dom';
 import type { App } from '../app';
@@ -17,9 +18,9 @@ function drillBox(app: App) { const c = app.career!, train = c.inTraining(); ret
 
 /** Paddle out at a break with nobody judging. Leave from the pause menu. */
 export function freeSurf(app: App, spotId: string, back: Back) {
-  const c = app.career!, spot = c.unlockedSpots().find(s => s.id === spotId) ?? c.unlockedSpots()[0], set = app.settings, surf = spotSurf(spot.id, c.save.sessions++ + 1, set.swell); let n = 0, best = 0; app.saveGame(); app.music('ride', 0.4); rideNote.text = '';
-  app.startSurf({ spot, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders: [{ id: YOU, name: c.save.name, vest: VESTS[0], human: true }], me: YOU, format: null, returnMode: set.paddle ? 'paddle' : 'ski', assist: set.assist ? 1 : 0, stats: c.stats(spot, 'training'), looks: { [YOU]: c.riderLook() }, tag: spot.name, box: drillBox(app), seed: c.save.seed ^ c.save.sessions,
-    onFeed: f => { if (f.kind !== 'score' || f.rider !== YOU) return; n++; best = Math.max(best, f.card.score); const steps = c.liveRide(noteOf(f, spot.wave.reef), landed(f)); app.saveGame(); app.surfHud.setBox(drillBox(app)); for (const s of steps) if (s.learned) { app.sfx('learn'); app.surfHud.pop(s.name + ' learned', 'You can use it in contests now', 'big'); } },
+  const c = app.career!, spot = SPOTS.find(s => s.id === spotId) ?? c.unlockedSpots()[0], onTour = c.unlockedSpots().some(s => s.id === spot.id), set = app.settings, surf = spotSurf(spot.id, c.save.sessions++ + 1, set.swell); let n = 0, best = 0; app.saveGame(); app.music('ride', 0.4); rideNote.text = '';
+  app.startSurf({ spot, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders: [{ id: YOU, name: c.save.name, vest: VESTS[0], human: true }], me: YOU, format: null, returnMode: set.paddle ? 'paddle' : 'ski', assist: set.assist ? 1 : 0, stats: c.stats(spot, 'training'), looks: { [YOU]: c.riderLook() }, tag: onTour ? spot.name : spot.name + ' · just for fun', box: (onTour ? drillBox(app) : null) ?? undefined, seed: c.save.seed ^ c.save.sessions,
+    onFeed: f => { if (f.kind !== 'score' || f.rider !== YOU) return; n++; best = Math.max(best, f.card.score); if (!onTour) return; const steps = c.liveRide(noteOf(f, spot.wave.reef), landed(f)); app.saveGame(); app.surfHud.setBox(drillBox(app)); for (const s of steps) if (s.learned) { app.sfx('learn'); app.surfHud.pop(s.name + ' learned', 'You can use it in contests now', 'big'); } },
     onDone: () => back(), onQuit: () => { if (n) toast(app, `${n} wave${n === 1 ? '' : 's'} ridden, best ${best.toFixed(2)}.`); back(); } });
 }
 

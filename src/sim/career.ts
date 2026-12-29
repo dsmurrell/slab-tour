@@ -66,7 +66,7 @@ export interface EventLog { index: number; winner: string; place: number; points
 export interface SeasonLog { season: number; champion: string; rank: number; points: number }
 export interface LifeStats { bestWave: number; bestHeat: number; waves: number; contestWaves: number; barrels: number; /** Metres above the lip. */ biggestAir: number; wipeouts: number; heats: number; heatsWon: number; events: number; eventsWon: number; titles: number; earned: number }
 export interface Save {
-  v: number; seed: number; name: string; look: { suit: string; paint: string; skin: number; hair: number; cut: number; hat: number };
+  v: number; seed: number; name: string; look: { suit: string; paint: string; skin: number; hair: number; cut: number; hat: number; build: number; outfit: number };
   cash: number; boards: Partial<Record<BoardId, BoardUpgrades>>; board: BoardId; fins: number;
   train: Record<StatKey, number>; learned: MoveId[]; /** Lessons bought, with clean landings so far. */ training: Partial<Record<MoveId, number>>;
   qualified: boolean; /** Qualifier tries so far. */ tries: number; season: number; /** Next tour event, 0..7; 7 means the season is over. */ eventIndex: number;
@@ -76,7 +76,7 @@ export interface Save {
 }
 const freshLife = (): LifeStats => ({ bestWave: 0, bestHeat: 0, waves: 0, contestWaves: 0, barrels: 0, biggestAir: 0, wipeouts: 0, heats: 0, heatsWon: 0, events: 0, eventsWon: 0, titles: 0, earned: 0 });
 const freshSave = (name: string, seed: number): Save => ({
-  v: SAVE_VERSION, seed, name, look: { suit: 'night', paint: 'stock', skin: 1, hair: 1, cut: 1, hat: 0 }, cash: MONEY.start, boards: { [START_BOARD]: noUpgrades() }, board: START_BOARD, fins: 0,
+  v: SAVE_VERSION, seed, name, look: { suit: 'night', paint: 'stock', skin: 1, hair: 1, cut: 1, hat: 0, build: 0, outfit: 2 }, cash: MONEY.start, boards: { [START_BOARD]: noUpgrades() }, board: START_BOARD, fins: 0,
   train: { speed: 0, turn: 0, pop: 0, hold: 0, balance: 0 }, learned: [...START_MOVES], training: {}, qualified: false, tries: 0, season: 1, eventIndex: 0, event: null, points: {}, log: [], lastRank: FIELD,
   reached: 0, sessions: 0, life: freshLife(), history: [],
 });
@@ -241,7 +241,7 @@ export class Career {
   /** Colours in the shape the rider model wants. */
   riderLook() {
     const l = this.save.look, b = boardById(this.save.board), s = SUITS.find(x => x.id === l.suit) ?? SUITS[0], p = BOARD_PAINTS.find(x => x.id === l.paint)?.paint ?? b;
-    return { deck: p.deck, slick: p.slick, rail: p.rail, suit: s.suit, suit2: s.suit2, skin: SKINS[l.skin], hair: HAIRS[l.hair], fins: p.rail, tail: b.tail, cut: l.cut, hat: l.hat, hatColor: s.suit2 };
+    return { deck: p.deck, slick: p.slick, rail: p.rail, suit: s.suit, suit2: s.suit2, skin: SKINS[l.skin], hair: HAIRS[l.hair], fins: p.rail, tail: b.tail, cut: l.cut, hat: l.hat, hatColor: s.suit2, build: l.build, outfit: l.outfit };
   }
   /** Multipliers and usable moves for a ride. Moves in training only work in 'training'. */
   stats(spot: Spot, mode: 'contest' | 'training'): RiderStats {
@@ -405,7 +405,7 @@ const obj = (x: unknown) => (isObj(x) ? x : {});
 const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 const BIG = 1e9, isRider = (x: unknown): x is string => typeof x === 'string' && (x === YOU || !!rivalById(x));
 function cleanLook(x: unknown): Save['look'] {
-  const l = obj(x); return { suit: SUITS.find(s => s.id === l.suit)?.id ?? SUITS[0].id, paint: BOARD_PAINTS.find(p => p.id === l.paint)?.id ?? BOARD_PAINTS[0].id, skin: int(l.skin, 0, SKINS.length - 1, 1), hair: int(l.hair, 0, HAIRS.length - 1, 1), cut: int(l.cut, 0, 7, 1), hat: int(l.hat, 0, 3, 0) };
+  const l = obj(x); return { suit: SUITS.find(s => s.id === l.suit)?.id ?? SUITS[0].id, paint: BOARD_PAINTS.find(p => p.id === l.paint)?.id ?? BOARD_PAINTS[0].id, skin: int(l.skin, 0, SKINS.length - 1, 1), hair: int(l.hair, 0, HAIRS.length - 1, 1), cut: int(l.cut, 0, 7, 1), hat: int(l.hat, 0, 3, 0), build: int(l.build, 0, 2, 0), outfit: int(l.outfit, 0, 2, 2) };
 }
 /** Rebuilds a save field by field from known ids and ranges, so nothing unexpected gets through. */
 function cleanSave(o: Record<string, unknown>): Save {

@@ -97,7 +97,8 @@ export class App {
     // With riding help, pulling back is the hard stall: weight back, nose up, legs dragging.
     const pull = me.pilot.level > 0 && raw.sy < -0.5 && (riding || b.ride.riding), stalling = raw.stall || pull;
     s.foamStall = stalling && b.ride.inFoam && b.ride.riding && b.status === 'active' && me.bail <= 0 ? (s.foamStall ?? 0) + dt : 0; if (s.foamStall > 0.8) { s.foamStall = 0; if (S.kickOut(me)) this.surfHud.say('Ducked under the white water', 1.8); }
-    if (me.pilot.level > 0) { const fwd = raw.sy > 0.5, on = riding || b.ride.riding || b.ride.airborne; if (!fwd) s.fwd = false; else if (!on) { s.fwd = true; it.go = true; it.sy = 0; } else if (s.fwd) it.sy = 0; } it.stall = riding && stalling; it.dive = !riding && raw.stall; const x = it as Intent & { spin?: boolean; roll?: boolean; flip?: boolean }; x.spin = raw.spin; x.roll = raw.roll; x.flip = raw.flip;
+    // Off a wave the forward key paddles, with or without riding help: there is nothing else for it to do there. On a wave it is weight forward.
+    { const fwd = raw.sy > 0.5, on = riding || b.ride.riding || b.ride.airborne; if (!fwd) s.fwd = false; else if (!on) { s.fwd = true; it.go = true; it.sy = 0; } else if (s.fwd) it.sy = 0; } it.stall = riding && stalling; it.dive = !riding && raw.stall; const x = it as Intent & { spin?: boolean; roll?: boolean; flip?: boolean }; x.spin = raw.spin; x.roll = raw.roll; x.flip = raw.flip;
     const mine = { [s.o.me]: it }, target = H.pace?.(performance.now()); let n = 0;
     if (target === undefined) { this.acc += dt * this.slow; while (this.acc >= SURF_DT && n++ < cap) { this.acc -= SURF_DT; H.step(mine); } if (n >= cap) this.acc = 0; }
     else if (target !== null) { if (target - S.tick > 180 || target < S.tick - 180) S.tick = target - 1; while (S.tick < target && n++ < cap) H.step(mine); }
