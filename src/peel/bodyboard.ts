@@ -185,6 +185,8 @@ export interface BodyboardTuning {
   popLip: number;
   /** Upward speed beyond which the pop adds nothing, m/s. */
   popTop: number;
+  /** ASSIST. How much faster than the wave a launch is thrown shoreward, as a fraction of the wave's speed. */
+  popFront: number;
   /** ASSIST. Most a spring for a rotation can add, m/s. */
   popSpring: number;
   /** ASSIST. In the air with no rotation left to do, level the board at up to this rate, rad/s. */
@@ -229,7 +231,7 @@ export function defaultBodyboardTuning(): BodyboardTuning {
     heldUnderTime: 0.9, foamHold: 0.5, buryDepth: 0.5, rolledTime: 0.45,
     pivotRate: 2.7, pivotAccel: 11, pivotFade: [0.9, 2.2], carveYaw: 0.9,
     driveAccel: 5.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, easeAccel: 3.5, stationAccel: 8, climbAccel: 9, climbSpeed: 2.2,
-    freeAuthority: 0.3, popSpeed: 3.1, popLip: 1.0, popTop: 6, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
+    freeAuthority: 0.3, popSpeed: 3.1, popLip: 1.0, popTop: 6, popFront: .1, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
     airRate: [14, 13, 11], airAccel: [110, 80, 70], airAlign: 5,
     spinRate: 7, spinAccel: 30, spinRelease: 0.9,
     rideSpeedFraction: 0.7, airLegWet: 0.7, scanEvery: 6,
@@ -463,11 +465,13 @@ export class Bodyboard extends Board {
       const lift = eff * k * (tn.popSpeed * mix(.8, 1, smooth(.2, .65, 1 - n[1])) + tn.popLip * smooth(.15, .6, this.ride.curl) * (1 - smooth(.3, .8, this.ride.collapse)));
       // A steep lip already throws the board up: the rider springs less, so big waves give big airs but not absurd ones.
       const up = Math.max(Math.min(lift, Math.max(0, tn.popTop - this.v[1])), clamp(input.assist || 0, 0, 1) * clamp((input.spring || 0) - Math.max(0, this.v[1]), 0, tn.popSpring));
-      // Shoreward speed that keeps station with the crest line, which is oblique to x.
-      const x = this.p[0], keep = C + (field.crest(x + .5) - field.crest(x - .5)) * this.v[0];
-      const out = eff * clamp(tn.popCarry * keep - this.v[2], 0, tn.popCarryMax * k);
       // Down the line too: a launch that loses its speed along the wave lands behind the curl.
       const peel = Number.isFinite(this.ride.peelSpeed) ? Math.min(Math.abs(this.ride.peelSpeed), tn.driveMax * C) : C, along = eff * clamp(peel * 1.05 - this.v[0] * this.ride.side, 0, tn.popCarryMax * k) * (this.ride.side ? 1 : 0);
+      // Shoreward speed that keeps station with the crest line, which is oblique to x. With help, judged over the whole flight (the line bends) and a little
+      // in front of the wave, so the landing is on the face and not over the back.
+      const x = this.p[0], as = clamp(input.assist || 0, 0, 1), vx = this.v[0] + this.ride.side * along, T = 2 * Math.max(1, this.v[1] + up) / 9.81;
+      const now = C + (field.crest(x + .5) - field.crest(x - .5)) * this.v[0], then = C + (field.crest(x + vx * T) - field.crest(x)) / T;
+      const out = eff * clamp(mix(tn.popCarry * now, Math.max(tn.popCarry * now, then + tn.popFront * C), as) - this.v[2], 0, (tn.popCarryMax + 1.5 * as) * k);
       this.popF = [this.ride.side * along / tn.popTime, up / tn.popTime, out / tn.popTime]; this.popT = tn.popTime; this.popCool = tn.popCooldown; this.ride.popUp = up;
     }
     this.popHeld = popWant; this.ride.popping = this.popT;

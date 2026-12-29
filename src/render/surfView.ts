@@ -92,7 +92,10 @@ export class SurfView {
     if (this.first) { this.cp.copy(want); this.first = false; } else { this.cp.lerp(want, 1 - Math.exp(-dt * (riding ? 5 : 3))); /* in the tube there is no room to trail behind: at speed a lagging lens ends up in the water, so it is held to its place by the rider */ if (tb > 0.01) this.cp.lerp(want, tb); }
     // Outside the tube the lens stays above the highest water over it. Under the lip that would lift it out through the roof, so there it only has to be in air.
     if (tb < 0.5 && !riding) { const floor = S.field.heightAt(this.cp.x, this.cp.z, t) + 0.35 * sc; if (this.cp.y < floor) this.cp.y = floor; }
-    else if (tb < 0.5) { for (let k = 0; k < 4; k++) { const d = air(this.cp.x, this.cp.y, this.cp.z); if (d > 0.3) break; this.cp.y += 0.32 - d; } }
+    else if (tb < 0.5) { // Pull in toward the rider, where there is air. Lifting the lens would take it out through a closing lip; that is only for when there is no room beside the rider either.
+      const hx = P[0] - run * 0.9, hy = P[1] + 0.75, hz = P[2] + 0.45; let ok = false;
+      for (let k = 0; k < 8 && !ok; k++) { ok = air(this.cp.x, this.cp.y, this.cp.z) > 0.28; if (!ok) { this.cp.x += (hx - this.cp.x) * 0.3; this.cp.y += (hy - this.cp.y) * 0.3; this.cp.z += (hz - this.cp.z) * 0.3; } }
+      if (!ok) this.cp.y += Math.min(0.5, Math.max(0, 0.3 - air(this.cp.x, this.cp.y, this.cp.z))); }
     const ahead = this.mode === 'chase' ? 1.6 + 7 * this.zoom : 0, la = Math.abs(this.lat); this.ct.set(P[0] + this.dir.x * ahead * (1 - la) + this.lat * 3.4, P[1] + 0.35, P[2] + this.dir.z * ahead * (1 - la) - 0.7 * la); if (tb > 0.01) { this.ct.x += (P[0] + run * 4 - this.ct.x) * tb; this.ct.y += (P[1] + 0.25 - this.ct.y) * tb; this.ct.z += (P[2] + 0.6 - this.ct.z) * tb; }
     const cam = this.camera; cam.position.copy(this.cp); if (this.shake > 0) { cam.position.x += (Math.random() - 0.5) * this.shake; cam.position.y += (Math.random() - 0.5) * this.shake; this.shake = Math.max(0, this.shake - dt * 1.5); }
     cam.up.set(0, 1, 0); cam.lookAt(this.ct); cam.aspect = eng.w / eng.h; cam.fov = eng.w < eng.h ? 74 : 58; cam.updateProjectionMatrix();
