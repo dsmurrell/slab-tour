@@ -35,7 +35,7 @@ function beach(S: Session): THREE.Group {
   g.traverse(o => { (o as THREE.Mesh).castShadow = false; }); return g;
 }
 export class SurfView {
-  readonly water: PeelWater; readonly camera = new THREE.PerspectiveCamera(58, 1, 0.05, 3800); readonly solids = new THREE.Scene(); mode: CamMode = 'chase'; /** 0 close behind the rider .. 1 pulled back to watch the sets. */ private zoom = 0; /** Whose eyes. */ focusId: string;
+  readonly water: PeelWater; readonly camera = new THREE.PerspectiveCamera(58, 1, 0.05, 3800); readonly solids = new THREE.Scene(); mode: CamMode = 'chase'; /** 0 close behind the rider .. 1 pulled back to watch the sets. */ private zoom = 0; /** 0 outside .. 1 the camera is in the tube with the rider. */ private tube = 0; private lat = 0; /** Whose eyes. */ focusId: string;
   private sun = new THREE.DirectionalLight(); private hemi = new THREE.HemisphereLight(); private rigs = new Map<string, Rig>(); private cp = V(); private ct = V(); private dir = V().set(0, 0, 1); private first = true; private want = V(); private look = V(); shake = 0;
   constructor(readonly eng: Engine, readonly session: Session, opts: { look?: LookName; quality?: Quality; riders?: Record<string, RiderLook> } = {}) {
     this.water = new PeelWater(eng, session.field, { look: opts.look ?? 'coastal', quality: opts.quality ?? 1 }); this.solids.add(this.sun, this.sun.target, this.hemi); this.focusId = session.surfers[0].id;
@@ -63,16 +63,35 @@ export class SurfView {
     const F = qrot(b.q, [1, 0, 0]), sp = Math.hypot(b.v[0], b.v[2]), k = Math.min(1, sp / 3), dx = b.v[0] / (sp || 1) * k + F[0] * (1 - k), dz = b.v[2] / (sp || 1) * k + F[2] * (1 - k), dl = Math.hypot(dx, dz) || 1, riding = me.phase === 'riding', r = b.ride;
     // Waiting in the line-up the camera looks out to sea whatever way the rider is turned, so the sets can be seen coming and the wave stays in view through the take-off.
     // It pulls back and up while the next wave is far off, and comes in close as it arrives.
-    const cw = Math.sqrt(L), waiting = this.mode === 'chase' && me.phase === 'lineup' && !r.riding && b.status === 'active', zoomTo = waiting ? Math.max(0, Math.min(1, (me.eta - 2 * cw) / (7 * cw))) : 0; this.zoom += (zoomTo - this.zoom) * (1 - Math.exp(-dt * 1.2));
+    const cw = Math.sqrt(L), waiting = this.mode === 'chase' && me.phase === 'lineup' && !r.riding && b.status === 'active', zoomTo = waiting ? Math.max(0, Math.min(1, (me.eta - 5 * cw) / (9 * cw))) : 0; this.zoom += (zoomTo - this.zoom) * (1 - Math.exp(-dt * 2.2));
     if (waiting) this.look.set(0, 0, -1); else this.look.set(dx / dl, 0, dz / dl);
     if (this.first) this.dir.copy(this.look); else { const a0 = Math.atan2(this.dir.x, this.dir.z), a1 = Math.atan2(this.look.x, this.look.z); let d = a1 - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; const a = a0 + d * (1 - Math.exp(-dt * (riding ? 2.2 : 1.6))); this.dir.set(Math.sin(a), 0, Math.cos(a)); }
     const sc = 0.75 + 0.55 * L, want = this.want;
     if (this.mode === 'chase') { // Riding, the lens stays about a board length off the water and close behind whatever the size of the wave, so a big wave stands over the rider and is not shrunk to fit the frame.
-      const z = this.zoom, near = 0.85 + 0.12 * L, back = riding ? 4.4 * near : (4.8 + 6.5 * z) * sc, up = riding ? (r.inBarrel ? 0.75 : 1.05) * near : (1.9 + 3.2 * z) * sc, shore = riding ? (r.inBarrel ? 0.5 : 2.2) * near : 0; want.set(P[0] - this.dir.x * back, P[1] + up, P[2] - this.dir.z * back + shore); }
+      // On a wave the camera sits behind the rider along the line of the wave and a little to the beach side, so the rider is close and the face they are riding stands beside them in the frame.
+      // `lat` is how much of the travel is along the wave: heading straight in, it is an ordinary view from behind.
+      const z = this.zoom, near = 0.85 + 0.12 * L, lat = riding ? Math.max(-1, Math.min(1, this.dir.x * 1.5)) : 0, al = Math.abs(lat); this.lat = lat;
+      if (riding) want.set(P[0] - lat * 4.6 * near - this.dir.x * (1 - al) * 4.2 * near, P[1] + 1.15 * near, P[2] - this.dir.z * (1 - al) * 4.2 * near + al * 1.9 * near);
+      else want.set(P[0] - this.dir.x * (4.4 + 4.5 * z) * sc, P[1] + (1.5 + 1.5 * z) * sc, P[2] - this.dir.z * (4.4 + 4.5 * z) * sc); }
     else if (this.mode === 'beach') want.set(P[0] + S.opt.side * 5 * sc, 1.5 * sc, P[2] + 10 * sc); else want.set(P[0] - this.dir.x * 9, P[1] + 9 * sc, P[2] - this.dir.z * 9 + 5);
-    if (this.first) { this.cp.copy(want); this.first = false; } else this.cp.lerp(want, 1 - Math.exp(-dt * (riding ? 5 : 3)));
-    const floor = S.field.heightAt(this.cp.x, this.cp.z, t) + 0.35 * sc; if (this.cp.y < floor) this.cp.y = floor;
-    const ahead = this.mode === 'chase' ? 1.6 + 7 * this.zoom : 0; this.ct.set(P[0] + this.dir.x * ahead, P[1] + 0.35, P[2] + this.dir.z * ahead);
+    // In the barrel the camera comes in under the lip: low, right behind the rider on the wave's own line, looking out through the tube at the exit.
+    const air = (x: number, y: number, z: number) => S.field.waterProbe([x, y, z], t).distance, run = Math.sign(b.v[0]) || S.opt.side; let inTube = this.mode === 'chase' && riding && r.inBarrel && b.status === 'active';
+    // Riding in the open, the water must not come between the lens and the rider. Under a pitching lip the place behind the rider is often inside the wave, so the lens moves toward the beach and in closer until it has a clear line.
+    if (this.mode === 'chase' && riding && !inTube) { const wx = want.x, wy = want.y, wz = want.z; for (let k = 0; k < 6; k++) { const cx = wx + (P[0] - wx) * k * 0.1, cz = wz + k * 1.1 * (0.7 + 0.3 * L), cy = wy + k * 0.12; let clear = air(cx, cy, cz) > 0.25; for (const u of [0.3, 0.55, 0.8]) clear = clear && air(cx + (P[0] - cx) * u, cy + (P[1] + 0.35 - cy) * u, cz + (P[2] - cz) * u) > 0.05; if (clear || k === 5) { want.set(cx, cy, cz); break; } } }
+    let bx = P[0], by = P[1] + 0.3, bz = P[2], room = false;
+    if (inTube || this.tube > 0.01) {
+      // walk back along the tube from the rider's head for as long as there is air around the lens, so it never ends up inside the water
+      // At each step back the lens takes the roomiest place in the tube's cross-section (height and distance from the face), and stops where the tube gets too tight.
+      for (let d = 0.5; d <= 3.01 * (0.7 + 0.3 * L); d += 0.5) { let best = 0.24, fy = 0, fz = 0; for (const oy of [0.25, 0.5, 0.8, 1.15]) for (const oz of [-0.3, 0.15, 0.6]) { const a = air(P[0] - run * d, P[1] + oy * L ** 0.5, P[2] + oz); if (a > best) { best = a; fy = P[1] + oy * L ** 0.5; fz = P[2] + oz; } } if (!fy) break; bx = P[0] - run * d; by = fy; bz = fz; room = d >= 1; }
+    }
+    // A tube too tight to hold the lens a metre behind the rider is watched from outside.
+    inTube = inTube && room; this.tube += ((inTube ? 1 : 0) - this.tube) * (1 - Math.exp(-dt * (inTube ? 6 : 2.5))); const tb = room ? this.tube : (this.tube = Math.min(this.tube, 0.0));
+    if (tb > 0.01) { want.x += (bx - want.x) * tb; want.y += (by - want.y) * tb; want.z += (bz - want.z) * tb; }
+    if (this.first) { this.cp.copy(want); this.first = false; } else { this.cp.lerp(want, 1 - Math.exp(-dt * (riding ? 5 : 3))); /* in the tube there is no room to trail behind: at speed a lagging lens ends up in the water, so it is held to its place by the rider */ if (tb > 0.01) this.cp.lerp(want, tb); }
+    // Outside the tube the lens stays above the highest water over it. Under the lip that would lift it out through the roof, so there it only has to be in air.
+    if (tb < 0.5 && !riding) { const floor = S.field.heightAt(this.cp.x, this.cp.z, t) + 0.35 * sc; if (this.cp.y < floor) this.cp.y = floor; }
+    else if (tb < 0.5) { for (let k = 0; k < 4; k++) { const d = air(this.cp.x, this.cp.y, this.cp.z); if (d > 0.3) break; this.cp.y += 0.32 - d; } }
+    const ahead = this.mode === 'chase' ? 1.6 + 7 * this.zoom : 0, la = Math.abs(this.lat); this.ct.set(P[0] + this.dir.x * ahead * (1 - la) + this.lat * 3.4, P[1] + 0.35, P[2] + this.dir.z * ahead * (1 - la) - 0.7 * la); if (tb > 0.01) { this.ct.x += (P[0] + run * 4 - this.ct.x) * tb; this.ct.y += (P[1] + 0.25 - this.ct.y) * tb; this.ct.z += (P[2] + 0.6 - this.ct.z) * tb; }
     const cam = this.camera; cam.position.copy(this.cp); if (this.shake > 0) { cam.position.x += (Math.random() - 0.5) * this.shake; cam.position.y += (Math.random() - 0.5) * this.shake; this.shake = Math.max(0, this.shake - dt * 1.5); }
     cam.up.set(0, 1, 0); cam.lookAt(this.ct); cam.aspect = eng.w / eng.h; cam.fov = eng.w < eng.h ? 74 : 58; cam.updateProjectionMatrix();
     const R = qrot(b.q, [0, 0, 1]), rig = this.rigs.get(me.id)!;
