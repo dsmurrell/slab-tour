@@ -154,10 +154,11 @@ export class TrickWatch {
         s.ring = []; s.ringPsi = []; s.ringFace = []; s.quiet = t + 1.8 * k + 0.5; s.cut = 0;
       } else if (t > s.quiet && Math.abs(b.release) < 0.2) {
         // Snap: a sharp turn back down from high on the face.
-        const m = Math.min(s.ringPsi.length - 1, Math.round(27 * k) + 6); let was = -999, faceWas = 0;
-        for (let i = s.ringPsi.length - 1 - m; i < s.ringPsi.length; i++) { if (s.ringPsi[i] > was) was = s.ringPsi[i]; if (s.ringFace[i] > faceWas) faceWas = s.ringFace[i]; }
-        if (m > 3 && was - psi >= 36 && faceWas >= 0.68 && was > 50 && this.faceNow(s) < faceWas - 0.02) {
-          if (this.can('snap')) s.pending.push({ e: { move: 'snap', t, quality: clamp(0.3 + 0.3 * (was - psi - 36) / 40 + 0.4 * crit(r.sectionDistance, r.curl), 0, 1), landed: false, section: section() }, due: t + 0.4 * k + 0.1, speed: r.speed, airborne: false });
+        const m = Math.min(s.ringPsi.length - 1, Math.round(27 * k) + 6); let was = -999, faceWas = 0, swing = 0;
+        for (let i = s.ringPsi.length - 1 - m; i < s.ringPsi.length; i++) { if (s.ringPsi[i] > was) was = s.ringPsi[i]; swing = Math.max(swing, (s.ring[i] - r.turn) * side * DEG); if (s.ringFace[i] > faceWas) faceWas = s.ringFace[i]; }
+        // (By the track over the ground, or on a fast wave by how far the board itself has been swung round.)
+        if (m > 3 && (was - psi >= 36 || swing >= 48 && was - psi >= 12) && faceWas >= 0.6 && was > 50 && this.faceNow(s) < faceWas - 0.02) {
+          if (this.can('snap')) s.pending.push({ e: { move: 'snap', t, quality: clamp(0.3 + 0.3 * Math.max((was - psi - 36) / 40, (swing - 48) / 60) + 0.4 * crit(r.sectionDistance, r.curl), 0, 1), landed: false, section: section() }, due: t + 0.4 * k + 0.1, speed: r.speed, airborne: false });
           s.quiet = t + 1.3 * k + 0.3; s.cut = 0;
         } else {
           // Cutback: carve back toward the curl, then down the line again.

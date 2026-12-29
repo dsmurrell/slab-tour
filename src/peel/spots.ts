@@ -122,7 +122,7 @@ function spot(d: Def): PeelSpot {
     // The contour is authored: no reef-driven wobble of the break line, only of height and crest.
     seed: 1, ...d.wave,
   };
-  const px = d.plan.peak, x0 = px + d.wait[0], face = d.face;
+  /* the wait is a little down the line from the peak itself, so the take-off is ahead of the curl and not under it */ const px = d.plan.peak, x0 = px + d.wait[0] + 8 * L, face = d.face;
   const xs = (a: number, b: number) => m > 0 ? { x0: a, x1: b } : { x0: -b, x1: -a };
   return {
     name: d.name, kind: d.kind, face, direction: d.right ? 'right' : 'left', wave, look: d.look,

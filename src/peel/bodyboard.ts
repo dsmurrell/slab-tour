@@ -45,6 +45,12 @@ export interface BodyboardInput extends BoardInput {
   flip?: number;
   /** 0..1 how much of the ASSIST part of pop and trick torques is switched on. Absent = 0. */
   assist?: number;
+  /** 0..1 kick and pump down the line, toward the open face, until the board outruns the section (ASSIST, scaled by `assist`). */
+  drive?: number;
+  /** 0..1 kick to stay with the wave when it is leaving the rider behind (ASSIST, scaled by `assist`). */
+  station?: number;
+  /** 0..1 drive up the face for a turn off the top or a launch (ASSIST, scaled by `assist`). */
+  climb?: number;
 }
 
 export interface BodyboardTuning {
@@ -152,6 +158,18 @@ export interface BodyboardTuning {
   pivotFade: [number, number];
   /** ASSIST. Fraction of that yaw authority kept at speed when the rail is laid hard over (|lean| > 0.6): throwing the legs round in a snap. */
   carveYaw: number;
+  // --- working the wave ---
+  /** ASSIST. Most the rider's kicking and pumping adds along the line, m/s^2, and the speed it works up to as a multiple of the peel's (with the curl close, and far out on the shoulder), and its bounds as multiples of the wave's speed. */
+  driveAccel: number;
+  driveClose: number;
+  driveFar: number;
+  driveMin: number;
+  driveMax: number;
+  /** ASSIST. Most it adds shoreward when the rider is falling behind the wave, m/s^2. */
+  stationAccel: number;
+  /** ASSIST. Most the rider's drive off the bottom adds up the face, m/s^2, and the climbing speed it works up to, m/s at scale 0.45. */
+  climbAccel: number;
+  climbSpeed: number;
   // --- pop, airs and spins ---
   /** Fraction of pop and trick authority left at assist 0 (plain body english). */
   freeAuthority: number;
@@ -159,6 +177,8 @@ export interface BodyboardTuning {
   popSpeed: number;
   /** ASSIST. Extra upward speed from a pitching lip (curl under way in the rider's column), m/s at scale 0.45. */
   popLip: number;
+  /** Upward speed beyond which the pop adds nothing, m/s. */
+  popTop: number;
   /** ASSIST. The pop also pushes shoreward until the rider moves with the wave at this fraction of crest speed, adding at most popCarryMax m/s. */
   popCarry: number;
   popCarryMax: number;
@@ -197,8 +217,9 @@ export function defaultBodyboardTuning(): BodyboardTuning {
     diveForce: 1.1, diveLever: 0.35, diveDepth: 1.1, diveMaxTime: 2.8, diveSurfaceTime: 1.2, diveCooldown: 1.2, diveStreamline: 0.35, diveSpeed: 1.2,
     flowDecay: 0.12, flowDecayStart: 0.15,
     heldUnderTime: 0.9, foamHold: 0.5, buryDepth: 0.5, rolledTime: 0.45,
-    pivotRate: 2.7, pivotAccel: 11, pivotFade: [0.9, 2.2], carveYaw: 0.5,
-    freeAuthority: 0.3, popSpeed: 1.5, popLip: 0.9, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
+    pivotRate: 2.7, pivotAccel: 11, pivotFade: [0.9, 2.2], carveYaw: 0.9,
+    driveAccel: 4.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, stationAccel: 5, climbAccel: 7, climbSpeed: 2.2,
+    freeAuthority: 0.3, popSpeed: 2.8, popLip: 1.0, popTop: 6, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
     airRate: [14, 13, 11], airAccel: [110, 80, 70], airAlign: 5,
     spinRate: 7, spinAccel: 30, spinRelease: 0.9,
     rideSpeedFraction: 0.7, airLegWet: 0.7, scanEvery: 6,
@@ -316,6 +337,8 @@ export interface RideState {
   /** Break state of the rider's column: 0 unbroken .. 1 lip landed; and 0..1 collapsed to a bore. */
   curl: number;
   collapse: number;
+  /** How far the lip throws at this break: 0 spilling, about 1 a full barrel. */
+  hollow: number;
   /** Running integral of the yaw rate about the deck normal, rad (never reset in a ride; difference it). + = nose to the rider's left. */
   turn: number;
   /** Which way the open face lies along x here: +1 toward +x, -1 toward -x, 0 unknown. Keeps its last value off the wave. */
@@ -334,7 +357,7 @@ export interface RideState {
 const emptyRide = (): RideState => ({
   riding: false, rideTime: 0, inBarrel: false, barrelTime: 0, inFoam: false, airborne: false, airTime: 0, airHeight: 0, airRise: 0,
   airRotation: { roll: 0, yaw: 0, pitch: 0 }, facePosition: NaN, sectionDistance: NaN, sectionSide: 0, peelSpeed: NaN, speed: 0, alongSpeed: 0,
-  waveId: null, curl: 0, collapse: 0, turn: 0, side: 0, drift: 0, popping: 0, popUp: 0, diving: false, diveReady: 1,
+  waveId: null, curl: 0, collapse: 0, hollow: 1, turn: 0, side: 0, drift: 0, popping: 0, popUp: 0, diving: false, diveReady: 1,
 });
 
 export interface BodyboardSnapshot extends BoardSnapshot {
@@ -427,11 +450,15 @@ export class Bodyboard extends Board {
     if (this.popT > 0) this.popT = Math.max(0, this.popT - dt);
     else if (popWant && !this.popHeld && this.popCool === 0 && !this.diving && this.wet > .02 && this.waterSpeed > 2.5 && this.ride.waveId !== null) {
       const n = this.surfaceNormal, k = Math.sqrt(field.scale / .45), C = field.speed();
-            const up = eff * k * (tn.popSpeed * mix(.8, 1, smooth(.2, .65, 1 - n[1])) + tn.popLip * smooth(.15, .6, this.ride.curl) * (1 - smooth(.3, .8, this.ride.collapse)));
+      const lift = eff * k * (tn.popSpeed * mix(.8, 1, smooth(.2, .65, 1 - n[1])) + tn.popLip * smooth(.15, .6, this.ride.curl) * (1 - smooth(.3, .8, this.ride.collapse)));
+      // A steep lip already throws the board up: the rider springs less, so big waves give big airs but not absurd ones.
+      const up = Math.min(lift, Math.max(0, tn.popTop - this.v[1]));
       // Shoreward speed that keeps station with the crest line, which is oblique to x.
       const x = this.p[0], keep = C + (field.crest(x + .5) - field.crest(x - .5)) * this.v[0];
       const out = eff * clamp(tn.popCarry * keep - this.v[2], 0, tn.popCarryMax * k);
-      this.popF = [0, up / tn.popTime, out / tn.popTime]; this.popT = tn.popTime; this.popCool = tn.popCooldown; this.ride.popUp = up;
+      // Down the line too: a launch that loses its speed along the wave lands behind the curl.
+      const peel = Number.isFinite(this.ride.peelSpeed) ? Math.min(Math.abs(this.ride.peelSpeed), tn.driveMax * C) : C, along = eff * clamp(peel * 1.05 - this.v[0] * this.ride.side, 0, tn.popCarryMax * k) * (this.ride.side ? 1 : 0);
+      this.popF = [this.ride.side * along / tn.popTime, up / tn.popTime, out / tn.popTime]; this.popT = tn.popTime; this.popCool = tn.popCooldown; this.ride.popUp = up;
     }
     this.popHeld = popWant; this.ride.popping = this.popT;
     const spinning = isActive && !this.ride.airborne && this.wet > .02 ? Math.abs(clamp(input.spin || 0, -1, 1)) : 0;
@@ -493,6 +520,22 @@ export class Bodyboard extends Board {
         const mag = .5 * Math.min(tn.kickForce, tn.kickPower / Math.max(tn.kickMinSpeed, fwd)) * this.kickEffort * smooth(.05, .45, fraction) * (.65 + .35 * this.stamina);
         if (mag > 0) { this.addForce(c, mul(unit(project(c.F, sp.n)), mag), r, 'kick'); this.kickThrust += mag; }
       }
+    }
+    // ASSIST: kicking and pumping down the line, and to stay with the wave. Only with the hull on the water, on a wave, and never past the speed asked for.
+    const help = clamp(this.ext.assist || 0, 0, 1) * smooth(.02, .2, c.wetTotal), ride = this.ride;
+    if (help > 0 && !c.recovering && c.isActive && s.wave && ride.side && ride.collapse < .5) {
+      const C = c.field.speed(), x = this.p[0], tilt = c.field.crest(x + .5) - c.field.crest(x - .5), u = 1 / Math.hypot(1, tilt);
+      const drive = clamp(this.ext.drive || 0, 0, 1), station = clamp(this.ext.station || 0, 0, 1);
+      if (drive > 0) {
+        const peel = Number.isFinite(ride.peelSpeed) ? Math.abs(ride.peelSpeed) : tn.driveMax * C, sec = ride.sectionDistance / c.field.scale;
+        // Hold the pocket: hard when the curl is close or past, easing off out on the shoulder so as not to run away from it.
+        const want = clamp(peel * (sec < 0 || Number.isFinite(sec) ? mix(tn.driveClose, tn.driveFar, smooth(4, 26, sec)) : tn.driveClose), tn.driveMin * C, tn.driveMax * C);
+        const f = c.M * tn.driveAccel * drive * help * clamp((want - this.v[0] * ride.side) / (.35 * C), 0, 1);
+        if (f > 0) this.addForce(c, [ride.side * u * f, 0, ride.side * u * tilt * f], [0, 0, 0], 'drive');
+      }
+      if (station > 0) { const f = c.M * tn.stationAccel * station * help * clamp((-ride.drift - .06 * C) / (.25 * C), 0, 1); if (f > 0) this.addForce(c, [0, 0, f], [0, 0, 0], 'drive'); }
+      const climb = clamp(this.ext.climb || 0, 0, 1);
+      if (climb > 0 && s.n[1] < .999) { const up = unit(project([0, 1, 0], s.n)), f = c.M * tn.climbAccel * climb * help * clamp((tn.climbSpeed * Math.sqrt(c.field.scale / .45) - this.v[1]) / 1.2, 0, 1); if (f > 0) this.addForce(c, mul(up, f), [0, 0, 0], 'drive'); }
     }
     if (this.popT > 0) this.addForce(c, mul(this.popF, c.M), [0, 0, 0], 'pop');
     if (this.diving) {
@@ -584,7 +627,7 @@ export class Bodyboard extends Board {
     super.rideDiagnostics(c);
     const tn = this.tuning, dt = c.dt, ride = this.ride, s = c.s, field = c.field, w: Wave | null = s.wave;
     ride.speed = length(this.v); ride.alongSpeed = this.v[0];
-    ride.waveId = w ? w.id : null;
+    ride.waveId = w ? w.id : null; ride.hollow = field.config.curlMax;
     if (this.status === 'active') ride.turn += dot(this.omega, c.N) * dt;
     ride.diving = this.diving;
     ride.diveReady = this.diving ? 1 - this.diveTime / tn.diveMaxTime : 1 - this.diveCool / tn.diveCooldown;

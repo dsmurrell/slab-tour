@@ -72,7 +72,7 @@ export class Pilot {
   input(b: Bodyboard, it: Intent, side: 1 | -1 = 1, out: BodyboardInput = { lean: 0, trim: 0, paddle: 0 }, dt = 1 / 180): BodyboardInput {
     const go = it.go ? 1 : 0, r = b.ride, T = this.tune, toCurl = it.sx * side > 0.5, air = r.airborne;
     out.paddle = go; out.kick = go; out.stall = it.stall ? 1 : 0; out.dive = it.dive ? 1 : 0; out.lean = it.sx; out.trim = it.sy;
-    out.pop = 0; out.spin = 0; out.roll = 0; out.flip = 0; out.assist = this.level;
+    out.pop = 0; out.spin = 0; out.roll = 0; out.flip = 0; out.assist = this.level; out.drive = 0; out.station = 0; out.climb = 0;
     const now: B4 = [!!it.spin, !!it.roll, !!it.flip, it.go];
     const edge = [now[0] && !this.prev[0], now[1] && !this.prev[1], now[2] && !this.prev[2], now[3] && !this.prev[3]];
     this.prev = now;
@@ -132,15 +132,21 @@ export class Pilot {
       // The launch needs speed: if the board is slow (just taken off, or coming out of a stall) the rider first runs down the line for it.
       if (this.popArmed && this.mode !== 'climb' && this.mode !== 'spin') {
         this.armed += dt;
-        if (r.alongSpeed * side > T.launchSpeed * k && face > T.launchFace || this.armed > 3 * k) { this.mode = 'climb'; this.clock = 0; }
+        // Never up into a lip that is already over the rider: hold the line, kick for the open face, and go once out. A press that has waited too long is dropped.
+        const shut = r.inBarrel || r.curl > 0.22;
+        if (shut) { if (this.armed > 2.5 * k + 0.5) this.popArmed = false; }
+        else if (r.alongSpeed * side > T.launchSpeed * k && face > T.launchFace || this.armed > 1.2 * k) { this.mode = 'climb'; this.clock = 0; }
       }
       // (Not where the lip is already throwing overhead: that is going over the falls.)
-      const throwing = r.curl > T.throwCurl || r.sectionDistance < T.throwNear * b.scale;
+      const throwing = r.curl > T.throwCurl || r.hollow > 0.3 && r.sectionDistance < T.throwNear * b.scale;
       if (this.mode === 'line' && into > T.hit && !throwing) { this.mode = 'climb'; this.clock = 0; this.popArmed = false; }
       if (this.mode === 'climb' && !this.popArmed && throwing && face < 0.6) { this.mode = 'line'; this.clock = 0; }
       if (this.mode === 'line' && into < -T.hit && this.can('cutback')) { this.mode = 'cut'; this.clock = 0; }
       if (edge[0] && (this.mode === 'line' || this.mode === 'snap' || this.mode === 'cut') && this.can(toCurl ? 'rspin' : 'spin')) { this.mode = 'spin'; this.clock = 0; this.spinTo = r.turn + (toCurl ? -side : side) * TAU; }
       out.kick = 0; out.paddle = 0;
+      // Working the wave: kick and pump down the line and stay with it, unless asked to slow down or turn back.
+      const slow = it.stall || this.mode === 'cut';
+      out.drive = slow || this.mode === 'climb' && r.sectionDistance > 4 * b.scale ? 0 : 1; out.station = this.mode === 'climb' ? 0 : slow ? 0.5 : 1; out.climb = this.mode === 'climb' ? 1 : 0;
       if (this.mode === 'spin') {
         const left = this.spinTo - r.turn;
         if (Math.abs(left) < 0.25 || this.clock > 2.6 * k + 1) { this.mode = 'line'; this.clock = 0; }
@@ -156,7 +162,9 @@ export class Pilot {
       }
       if (this.mode === 'cut') {
         // Cutback: full stick away from the wave carves round toward the curl; letting go carves back.
-        if (into > -0.5 || this.clock > 2.5 * k + 0.5) { this.mode = 'back'; this.clock = 0; }
+        // With the curl close there is no room for a full one: come round as soon as the board has turned back.
+        const psi = Math.atan2(r.alongSpeed * side, b.v[2]) * 180 / Math.PI, room = r.sectionDistance / b.scale;
+        if (into > -0.5 && this.clock > 0.25 || this.clock > 2.5 * k + 0.5 || room < 14 && psi < 6 || room < 1) { this.mode = 'back'; this.clock = 0; }
         else { out.lean = side * clamp((headingDeg(b) * side - T.cutHd) / 25, -0.4, 1); out.trim = it.sy; return out; }
       }
       if (this.mode === 'back') {
@@ -179,7 +187,9 @@ export class Pilot {
       let auto = clamp(T.leanBase + this.lean + T.leanP * (want - face) - (T.leanD * b.v[1] - T.leanU * r.drift) * Math.sqrt(0.45) / k, climbing ? 0.2 : inside ? -1 : -T.leanAway, 1);
       if (climbing) auto = clamp(T.leanBase + T.leanP * (want - face) - T.leanD4 * b.v[1] * Math.sqrt(0.45) / k, 0.2, 1);
       // Going up: no steeper than climbHd, or the board stalls at the top pointing out to sea.
-      if (climbing && !this.popArmed) auto = Math.min(auto, clamp((T.climbHd - headingDeg(b) * side) / 20, -0.3, 1));
+      // (On a fast wave the way up points further round: the board has to run along with the peel and still gain on the crest.)
+      const steepest = clamp(Math.atan2(r.alongSpeed * side, b.v[2] - r.drift - 3 * k) * 180 / Math.PI + 8, T.climbHd, 108);
+      if (climbing && !this.popArmed) auto = Math.min(auto, clamp((steepest - headingDeg(b) * side) / 20, -0.3, 1));
       out.lean = -side * auto; out.trim = it.sy;
       return out;
     }
@@ -188,6 +198,8 @@ export class Pilot {
       // Paddling for a wave: unless the player steers, swing round to the take-off heading (on the spot if it is far off), weight back so the nose stays up.
       if (r.waveId !== null || this.waveNear) {
         out.trim = it.sy !== 0 ? it.sy : T.catchTrim;
+        // Kicking hard as the face stands up: into it early and already angled along it.
+        const steep = clamp((1 - b.surfaceNormal[1] - 0.015) / 0.05, 0, 1); if (Math.abs(headingDeg(b) - side * T.takeoff) < 60) { out.station = steep; out.drive = steep; }
         if (it.sx === 0) {
           let e = side * T.takeoff - headingDeg(b); while (e > 180) e -= 360; while (e < -180) e += 360;
           if (Math.abs(e) > T.pivot && b.waterSpeed < 1.6) { out.lean = e > 0 ? -1 : 1; out.paddle = 0; out.kick = 0; out.trim = 0; }
