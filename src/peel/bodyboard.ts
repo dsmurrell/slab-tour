@@ -213,7 +213,7 @@ export interface BodyboardTuning {
 export function defaultBodyboardTuning(): BodyboardTuning {
   return {
     legPoint: [-0.75, 0.03, 0.14], legRadius: 0.11, legVolume: 0.012,
-    legFinArea: 0.03, legRudder: 0.15, legLeanDig: 1, legPlanArea: 0.05, legBrakeArea: 0.006,
+    legFinArea: 0.03, legRudder: 0.15, legLeanDig: 1, legPlanArea: 0.05, legBrakeArea: 0.009,
     legStallDrop: 0.24, legLeanDrop: 0.06, legLeanBrake: 0.1, legKickDrop: 0.10,
     kickPower: 120, kickForce: 80, kickMinSpeed: 1.2, kickResponse: 7,
     stallTrim: -0.8, turnTrim: -1, stallResponse: 7,
@@ -225,7 +225,7 @@ export function defaultBodyboardTuning(): BodyboardTuning {
     heldUnderTime: 0.9, foamHold: 0.5, buryDepth: 0.5, rolledTime: 0.45,
     pivotRate: 2.7, pivotAccel: 11, pivotFade: [0.9, 2.2], carveYaw: 0.9,
     driveAccel: 5.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, stationAccel: 8, climbAccel: 9, climbSpeed: 2.2,
-    freeAuthority: 0.3, popSpeed: 2.8, popLip: 1.0, popTop: 6, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
+    freeAuthority: 0.3, popSpeed: 3.1, popLip: 1.0, popTop: 6, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
     airRate: [14, 13, 11], airAccel: [110, 80, 70], airAlign: 5,
     spinRate: 7, spinAccel: 30, spinRelease: 0.9,
     rideSpeedFraction: 0.7, airLegWet: 0.7, scanEvery: 6,

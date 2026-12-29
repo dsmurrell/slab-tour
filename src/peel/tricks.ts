@@ -123,6 +123,9 @@ export class TrickWatch {
       let known = parts.filter(m => this.can(m));
       const real = time >= 0.22 * k + 0.08 && (rise >= 0.4 * b.scale || known.length > 0 || time > 0.6 * k + 0.1) && (b.release < 0.2 || known.length > 0);
       if (real) {
+        // A turn off the top that leaves the lip for a moment is still a snap: the board has been swung back down, with no spin made in the air.
+        let swung = 0; for (let i = Math.max(0, s.ring.length - Math.round(40 * k) - 10); i < s.ring.length; i++) swung = Math.max(swung, (s.ring[i] - r.turn) * side * DEG);
+        if (!known.length && swung >= 48 && Y < 200 && rise < 0.9 * b.scale + 0.1 && this.can('snap')) known = ['snap'];
         if (!known.length && this.can('air')) known = ['air'];
         if (known.length) {
           f.airs++; f.bestRise = Math.max(f.bestRise, rise);

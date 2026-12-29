@@ -22,7 +22,7 @@ const launch = (air: (ta: number) => Partial<Intent> = () => ({})): Plan => (t, 
 const PLANS: Record<string, { move?: string; f: Plan }> = {
   cruise: { f: () => ({}) },
   weave: { f: t => ({ sx: Math.sin(t * 1.6) > 0 ? -1 : 0.7 }) },
-  tube: { move: 'tube', f: (t, b, m) => { const r = b.ride; if (r.inBarrel) m.in = (m.in ?? 0) + DT; return { stall: t > 1 && !r.inBarrel && (m.in ?? 0) < 0.3 && r.sectionDistance > -1 }; } },
+  tube: { move: 'tube', f: (t, b, m) => { const r = b.ride; if (r.inBarrel) m.in = (m.in ?? 0) + DT; return { stall: t > 1 && (m.in ?? 0) < 2 }; } },
   cutback: { move: 'cutback', f: t => ({ sx: t > 2 && t < 3.1 ? 1 : 0 }) },
   snap: { move: 'snap', f: (t, b, m) => { if (t > 2.3 && b.controls.lean * b.ride.side > 0.6) m.off ??= t; /* held until the board has come round */ return { sx: t > 2 && t < Math.min(5, (m.off ?? 9) + 0.4) ? -1 : 0 }; } },
   spin: { move: 'spin', f: t => ({ spin: tap(t, 2) }) },

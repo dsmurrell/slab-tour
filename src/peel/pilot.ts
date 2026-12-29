@@ -26,12 +26,12 @@ export interface AssistTuning {
   /** Lean away from the wave, and seconds (times sqrt(scale)), of the turn off the top. */ /** Heading at which the turn off the top is done, degrees. */ snapHd: number; snapLean: number; snapTime: number;
   /** Angle from the end of a rotation at which the rider starts to stop it, rad. */ settle: number;
   /** Bank held in an invert, rad. */ invert: number;
-  /** Face height held while stalling for the barrel. */ stallFace: number;
+  /** Face height held while stalling for the barrel. */ stallFace: number; /** Depth behind the curl held while stalling in the tube, wave units (negative). */ tubeDeep: number;
   /** Seconds the rider looks ahead when judging the top, and the steepest heading of a climb, degrees. */ topLook: number; climbHd: number; /** Speed along the wave needed before a launch, m/s at scale 1 (times sqrt(scale)). */ launchSpeed: number; /** Lowest face position a launch run-up starts from, and the speed of falling behind the wave (m/s at scale 0.45) at which the rider springs at once rather than lose it. */ launchFace: number; popDrift: number; /** No climb for a top turn where the lip is already throwing: curl above this, or the broken section nearer than this many metres at scale 1. */ throwCurl: number; throwNear: number; /** Highest line held inside a breaking section. */ tubeFace: number; /** Heading a cutback carves round to, degrees from shoreward toward the open face (negative = back toward the curl). */ cutHd: number;
 }
 export const ASSIST: AssistTuning = {
   face: 0.34, faceUp: 0.36, faceDown: 0.28, hit: 0.85, leanBase: 0.3, leanP: 0.7, leanD: 0.15, leanI: 0.25, leanIMax: 0.25, leanU: 0.4, leanAway: 0.6, leanD4: 0.4,
-  takeoff: 30, steerGain: 0.02, catchTrim: -0.4, pivot: 40, top: 0.8, popFace: 0.7, snapHd: 45, snapLean: 1, snapTime: 0.55, settle: 0.35, invert: 2.1, stallFace: 0.34, topLook: 0.25, climbHd: 80, launchSpeed: 6.4, launchFace: 0.14, throwCurl: 0.12, throwNear: 0.5, popDrift: 99, tubeFace: 0.2, cutHd: -25,
+  takeoff: 30, steerGain: 0.02, catchTrim: -0.4, pivot: 40, top: 0.8, popFace: 0.7, snapHd: 45, snapLean: 1, snapTime: 0.55, settle: 0.35, invert: 2.1, stallFace: 0.34, tubeDeep: -8, topLook: 0.25, climbHd: 80, launchSpeed: 6.4, launchFace: 0.14, throwCurl: 0.12, throwNear: 0.5, popDrift: 99, tubeFace: 0.2, cutHd: -25,
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const TAU = Math.PI * 2, opt_ars = 1.0;
@@ -73,7 +73,7 @@ export class Pilot {
   input(b: Bodyboard, it: Intent, side: 1 | -1 = 1, out: BodyboardInput = { lean: 0, trim: 0, paddle: 0 }, dt = 1 / 180): BodyboardInput {
     const go = it.go ? 1 : 0, r = b.ride, T = this.tune, toCurl = it.sx * side > 0.5;
     // A skip off the chop is not an air: only a spring, or a flight that lasts, takes the rider's mind off the wave.
-    this.sincePop = r.popping > 0 ? 0 : this.sincePop + dt; const air = r.airborne && (this.level === 0 || this.wasAir || this.sincePop < 0.4 || r.airTime > (this.mode === 'snap' ? 0.3 : 0.14)) || this.level > 0 && this.wasAir && this.mode === 'air' && this.sincePop < 0.4; // (grazing the lip on the way out is still the same air)
+    this.sincePop = r.popping > 0 ? 0 : this.sincePop + dt; const air = r.airborne && (this.level === 0 || this.wasAir || this.sincePop < 0.4 || r.airTime > (this.mode === 'snap' ? 0.5 : 0.14)) || this.level > 0 && this.wasAir && this.mode === 'air' && this.sincePop < 0.4; // (grazing the lip on the way out is still the same air)
     out.paddle = go; out.kick = go; out.stall = it.stall ? 1 : 0; out.dive = it.dive ? 1 : 0; out.lean = it.sx; out.trim = it.sy;
     out.pop = 0; out.spin = 0; out.roll = 0; out.flip = 0; out.assist = this.level; out.drive = 0; out.station = 0; out.climb = 0; out.spring = 0;
     const now: B4 = [!!it.spin, !!it.roll, !!it.flip, it.go];
@@ -155,6 +155,8 @@ export class Pilot {
       // Working the wave: kick and pump down the line and stay with it, unless asked to slow down or turn back.
       const slow = it.stall || this.mode === 'cut';
       out.drive = slow || this.mode === 'climb' && r.sectionDistance > 4 * b.scale ? 0 : 1; out.station = this.mode === 'climb' ? 0 : this.mode === 'snap' ? 2 : slow ? 0.5 : 1; out.climb = this.mode === 'climb' ? 1 : 0;
+      // Holding the stall under the lip: feather it to sit at a steady depth in the tube. Let go to race for the exit.
+      if (it.stall && this.mode === 'line' && r.hollow > 0.3 && r.sectionDistance < 1 * b.scale) { const deep = (r.sectionDistance - T.tubeDeep * b.scale) / (3 * b.scale); out.stall = clamp(0.3 + deep, 0, 1); out.drive = clamp(0.35 - 1.2 * deep, 0, 1); out.station = 1; }
       if (this.mode === 'spin') {
         const left = this.spinTo - r.turn;
         if (Math.abs(left) < 0.25 || this.clock > 2.6 * k + 1) { this.mode = 'line'; this.clock = 0; }
@@ -166,7 +168,7 @@ export class Pilot {
           const q = this.queue, turns = q[0] + q[1] + 1.6 * q[2]; out.spring = turns > 1.2 ? 4.6 : turns > 0 ? 3.7 : 0;
           if (this.popSent > 0) { out.pop = 1; this.popSent -= dt; if (this.popSent <= 0) { this.popArmed = false; this.mode = 'line'; this.clock = 0; } }
           else if (face >= T.popFace && rising || face >= 0.9 || this.clock > 1.6 * k + 0.4 || face > 0.3 && r.drift < -T.popDrift * k) { out.pop = 1; this.popSent = 0.06; }
-        } else if (face + T.topLook * this.faceRate >= T.top && rising || face >= 0.9 || this.clock > 2.2 * k + 0.5) { this.mode = 'snap'; this.clock = 0; }
+        } else if (face + T.topLook * this.faceRate >= T.top && rising || face >= 0.9 || face > 0.5 && this.clock > 0.3 && this.faceRate < 0.12 || this.clock > 2.2 * k + 0.5) { this.mode = 'snap'; this.clock = 0; }
         else if (into < 0.3 && this.clock > 0.25) { this.mode = face > 0.5 && rising ? 'snap' : 'line'; this.clock = 0; }
       }
       if (this.mode === 'cut') {
@@ -184,7 +186,7 @@ export class Pilot {
       if (this.mode === 'snap') {
         // Off the top: lay it over away from the wave until the board is heading back down.
         if (this.clock > 0.15 && headingDeg(b) * side < T.snapHd || this.clock > 2.6 * T.snapTime * k + 0.1) { this.mode = 'line'; this.clock = 0; }
-        else { out.lean = side * T.snapLean; out.trim = it.sy; return out; }
+        else { out.lean = side * T.snapLean; out.trim = it.sy; /* and keep it coming round if the lip lets go of the board */ if (r.airborne) out.spin = -side * clamp((headingDeg(b) * side - T.snapHd) / 60, 0, 0.6); return out; }
       }
       // Holding a height on the face with the inside rail: leaning into the wave climbs, easing off drops. The stick shifts the height asked for.
       const climbing = this.mode === 'climb';

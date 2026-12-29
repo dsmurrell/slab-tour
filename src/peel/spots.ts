@@ -127,7 +127,7 @@ function spot(d: Def): PeelSpot {
   return {
     name: d.name, kind: d.kind, face, direction: d.right ? 'right' : 'left', wave, look: d.look,
     lineup: { x: m * x0, z: -d.wait[1], angle: m * d.wait[2] },
-    takeoff: { ...xs(px - .8 * face - 2, px + 2.2 * face + 4), z0: -2.2 * face - 2, z1: -.3 * face },
+    takeoff: { ...xs(px - .8 * face - 2 + 4 * L, px + 2.2 * face + 4 + 10 * L), z0: -2.2 * face - 2, z1: -.3 * face },
     ride: xs(px, px + d.rideLength),
     notes: d.notes,
   };
