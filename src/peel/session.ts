@@ -20,7 +20,7 @@ const PHASES: Phase[] = ['out', 'lineup', 'riding', 'inside', 'ski'];
 export const phaseIndex = (p: Phase) => PHASES.indexOf(p), phaseAt = (i: number): Phase => PHASES[i] ?? 'inside';
 export class Surfer {
   /** Credits the moves of the ride in progress from how the board actually moved. */ readonly watch = new TrickWatch(); /** Moves credited on the current or last ride. */ tricks: TrickEvent[] = [];
-  /** Simulated on another machine: this one only shows what it is told. */ remote = false; watchOn = 0; /** Paddling back to the take-off spot. */ homing = false; private netA: NetState | null = null; private netB: NetState | null = null;
+  /** Simulated on another machine: this one only shows what it is told. */ remote = false; watchOn = 0; /** Seconds off the wave since pulling off. */ bailFree = 0; /** Paddling back to the take-off spot. */ homing = false; private netA: NetState | null = null; private netB: NetState | null = null;
   /** This rider's state for the wire. */
   netState(tick: number): NetState { const b = this.board, r = b.ride; return { tick, p: [b.p[0], b.p[1], b.p[2]], q: [b.q[0], b.q[1], b.q[2], b.q[3]], v: [b.v[0], b.v[1], b.v[2]], phase: this.phase, active: b.status === 'active', inBarrel: r.inBarrel, airborne: r.airborne, inFoam: r.inFoam, diving: r.diving, kick: Math.max(b.kickEffort, b.effort * 0.5), wave: this.ride ? this.ride.wave : -1, committed: this.committed ?? -1 }; }
   /** Take a state from the wire (newest wins; late ones are dropped). */
@@ -66,7 +66,8 @@ export class Session {
   }
   private setPhase(s: Surfer, p: Phase) { if (s.phase !== p) { s.phase = p; s.phaseTime = 0; if (p === 'lineup') this.events.push({ kind: 'lineup', rider: s.id, t: this.t }); } }
   /** Leave the wave now: turn up the face and out over the back. */
-  kickOut(s: Surfer) { if (s.phase !== 'riding') return; s.bail = 2.5; this.endRide(s, false, 'Pulled off'); }
+  /** Pull off the wave: drag the legs, sit back and let it go by. Works from the first moment the wave has the rider, and holds until it has let go. */
+  kickOut(s: Surfer) { const r = s.board.ride; if (s.phase !== 'riding' && !r.riding) return false; s.bail = 6; s.bailFree = 0; s.committed = null; if (s.phase === 'riding') this.endRide(s, false, 'Pulled off'); return true; }
   /** Ask for the ski: allowed whenever the rider is not on a wave. In paddle mode it is refused. */
   callSki(s: Surfer) {
     if (this.opt.returnMode !== 'ski' || s.phase === 'riding' || s.phase === 'ski' || s.phase === 'lineup') return false; const [x, z] = this.spot(s.slot);
@@ -93,7 +94,7 @@ export class Session {
       }
       if ((this.tick + s.slot * 7) % 30 === 0 || s.eta === Infinity) this.lookAhead(s); else s.eta -= DT;
       s.pilot.input(b, it, this.opt.side, s.input, DT);
-      if (s.bail > 0) { s.bail -= DT; if (b.ride.riding && b.status === 'active') { s.input.lean = -this.opt.side; s.input.stall = 1; s.input.trim = -0.6; s.input.paddle = 0; s.input.kick = 0; } else s.bail = 0; }
+      if (s.bail > 0) { s.bail -= DT; if (b.status !== 'active') s.bail = 0; else { s.bailFree = b.ride.riding ? 0 : s.bailFree + DT; if (s.bailFree > 0.7) s.bail = 0; else { s.input.lean = b.ride.riding ? -this.opt.side : 0; s.input.stall = 1; s.input.trim = -0.6; s.input.paddle = 0; s.input.kick = 0; s.input.pop = 0; } } }
       if (s.pilot.level > 0 && b.status === 'active' && s.phase !== 'riding') {
         // Duck dive help: one press holds the dive for as long as a bore takes to pass. Paddle-out help: with the stick centred the rider heads for the take-off spot.
         const c = Math.sqrt(this.L); if (s.diveEdge(it.dive) && b.ride.diveReady >= 1) s.diveHold = 3.2 * c; if (s.diveHold > 0) { s.diveHold -= DT; s.input.dive = 1; }
