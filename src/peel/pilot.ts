@@ -26,12 +26,12 @@ export interface AssistTuning {
   /** Lean away from the wave, and seconds (times sqrt(scale)), of the turn off the top. */ /** Heading at which the turn off the top is done, degrees. */ snapHd: number; snapLean: number; snapTime: number;
   /** Angle from the end of a rotation at which the rider starts to stop it, rad. */ settle: number;
   /** Bank held in an invert, rad. */ invert: number;
-  /** Face height held while stalling for the barrel. */ stallFace: number; /** Depth behind the curl held while stalling in the tube, wave units (negative). */ tubeDeep: number;
+  /** Face height held while stalling for the barrel. */ stallFace: number; /** Share of a full push forward the rider makes on the face. */ forward: number; /** Depth behind the curl held while stalling in the tube, wave units (negative). */ tubeDeep: number;
   /** Seconds the rider looks ahead when judging the top, and the steepest heading of a climb, degrees. */ topLook: number; climbHd: number; /** Speed along the wave needed before a launch, m/s at scale 1 (times sqrt(scale)). */ launchSpeed: number; /** Lowest face position a launch run-up starts from, and the speed of falling behind the wave (m/s at scale 0.45) at which the rider springs at once rather than lose it. */ launchFace: number; popDrift: number; /** No climb for a top turn where the lip is already throwing: curl above this, or the broken section nearer than this many metres at scale 1. */ throwCurl: number; throwNear: number; /** Highest line held inside a breaking section. */ tubeFace: number; /** Heading a cutback carves round to, degrees from shoreward toward the open face (negative = back toward the curl). */ cutHd: number;
 }
 export const ASSIST: AssistTuning = {
   face: 0.34, faceUp: 0.36, faceDown: 0.28, hit: 0.85, leanBase: 0.3, leanP: 0.7, leanD: 0.15, leanI: 0.25, leanIMax: 0.25, leanU: 0.4, leanAway: 0.6, leanD4: 0.4,
-  takeoff: 30, steerGain: 0.02, catchTrim: -0.4, pivot: 40, top: 0.8, popFace: 0.7, snapHd: 45, snapLean: 1, snapTime: 0.55, settle: 0.35, invert: 2.1, stallFace: 0.34, tubeDeep: -8, topLook: 0.25, climbHd: 80, launchSpeed: 6.4, launchFace: 0.14, throwCurl: 0.12, throwNear: 0.5, popDrift: 99, tubeFace: 0.2, cutHd: -25,
+  takeoff: 30, steerGain: 0.02, catchTrim: -0.4, pivot: 40, top: 0.8, popFace: 0.7, snapHd: 45, snapLean: 1, snapTime: 0.55, settle: 0.35, invert: 2.1, stallFace: 0.34, forward: 0.4, tubeDeep: -8, topLook: 0.25, climbHd: 80, launchSpeed: 6.4, launchFace: 0.14, throwCurl: 0.12, throwNear: 0.5, popDrift: 99, tubeFace: 0.2, cutHd: -25,
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const TAU = Math.PI * 2, opt_ars = 1.0;
@@ -129,7 +129,9 @@ export class Pilot {
 
     if (r.riding) {
       if (this.mode === 'wait' || this.mode === 'air') { this.mode = 'line'; this.clock = 0; }
-      const into = -it.sx * side;
+      const into = -it.sx * side, roomy = !(r.sectionDistance < 14 * b.scale) && r.curl < 0.05;
+      // Weight right forward buries the nose on a steep face: with help on, the rider only leans that way.
+      if (it.sy > 0) it = { ...it, sy: it.sy * T.forward };
       // A fresh press of Go on the face: go up and spring off the lip. Full stick into the wave: go up and turn off the top.
       const waiting = this.popArmed || this.sincePop < 0.5, trick = edge[1] && this.can('rollo') || edge[2] && this.can('backflip');
       if (!waiting) this.queue = [0, 0, 0];
@@ -149,7 +151,7 @@ export class Pilot {
       const throwing = r.curl > T.throwCurl || r.hollow > 0.3 && r.sectionDistance < T.throwNear * b.scale;
       if (this.mode === 'line' && into > T.hit && !throwing) { this.mode = 'climb'; this.clock = 0; this.popArmed = false; }
       if (this.mode === 'climb' && !this.popArmed && throwing && face < 0.6) { this.mode = 'line'; this.clock = 0; }
-      if (this.mode === 'line' && into < -T.hit && this.can('cutback')) { this.mode = 'cut'; this.clock = 0; }
+      if (this.mode === 'line' && into < -T.hit && this.can('cutback') && (r.sectionDistance > 7 * b.scale && r.curl < 0.05 || r.hollow < 0.3)) { this.mode = 'cut'; this.clock = 0; }
       if (edge[0] && !this.popArmed && !waiting && (this.mode === 'line' || this.mode === 'snap' || this.mode === 'cut') && this.can(toCurl ? 'rspin' : 'spin')) { this.mode = 'spin'; this.clock = 0; this.spinTo = r.turn + (toCurl ? -side : side) * TAU; }
       out.kick = 0; out.paddle = 0;
       // Working the wave: kick and pump down the line and stay with it, unless asked to slow down or turn back.
@@ -180,7 +182,7 @@ export class Pilot {
       }
       if (this.mode === 'back') {
         // ...and round again to the line.
-        if (headingDeg(b) * side > T.takeoff || this.clock > 2 * k + 0.5 || into < -T.hit) { this.mode = 'line'; this.clock = 0; }
+        if (headingDeg(b) * side > T.takeoff || this.clock > 2 * k + 0.5 || into < -T.hit && roomy) { this.mode = 'line'; this.clock = 0; }
         else { out.lean = -side; out.trim = it.sy; return out; }
       }
       if (this.mode === 'snap') {

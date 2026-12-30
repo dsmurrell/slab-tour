@@ -185,6 +185,8 @@ export interface BodyboardTuning {
   popLip: number;
   /** Upward speed beyond which the pop adds nothing, m/s. */
   popTop: number;
+  /** How much of the shoreward run of the water is gone on the back of a wave, 0..1. */
+  backLetGo: number;
   /** ASSIST. How much faster than the wave a launch is thrown shoreward, as a fraction of the wave's speed. */
   popFront: number;
   /** ASSIST. Most a spring for a rotation can add, m/s. */
@@ -231,7 +233,7 @@ export function defaultBodyboardTuning(): BodyboardTuning {
     heldUnderTime: 0.9, foamHold: 0.5, buryDepth: 0.5, rolledTime: 0.45,
     pivotRate: 2.7, pivotAccel: 11, pivotFade: [0.9, 2.2], carveYaw: 0.9,
     driveAccel: 5.5, driveClose: 1.35, driveFar: .95, driveMin: 1.0, driveMax: 2.4, easeAccel: 3.5, stationAccel: 8, climbAccel: 9, climbSpeed: 2.2,
-    freeAuthority: 0.3, popSpeed: 3.1, popLip: 1.0, popTop: 6, popFront: .1, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
+    freeAuthority: 0.3, popSpeed: 3.1, popLip: 1.0, popTop: 6, backLetGo: .92, popFront: .1, popSpring: 4.2, airLevel: 7, popCarry: 0.95, popCarryMax: 5, popTime: 0.12, popCooldown: 0.6,
     airRate: [14, 13, 11], airAccel: [110, 80, 70], airAlign: 5,
     spinRate: 7, spinAccel: 30, spinRelease: 0.9,
     rideSpeedFraction: 0.7, airLegWet: 0.7, scanEvery: 6,
@@ -483,7 +485,11 @@ export class Bodyboard extends Board {
 
   /** Water velocity decays with depth below the still-water level (the roller is a surface layer). */
   protected override waterVelocity(c: StepContext, sp: ClosestSample): Vec3 {
-    const v = c.field.fluid(sp, c.t).velocity;
+    let v = c.field.fluid(sp, c.t).velocity;
+    // Behind the crest the water is let go by the wave: only the lip and the face run shoreward with it. Without this the back of a throwing wave carries the rider along.
+    // (In the wave model a throwing lip turns the flow round over the whole sheet behind it, flat water included, so it goes by place on the sheet as well as by slope.)
+    const back = this.tuning.backLetGo * Math.max(smooth(.02, .25, -sp.n[2]) * smooth(0, .3, sp.n[1]), smooth(16.5, 18.5, sp.q));
+    if (back > 0) { const across = project(v, sp.n); if (across[2] > 0) v = sub(v, mul(across, back)); }
     if (sp.distance >= 0) return v;
     // Height of the queried point itself: the roller rides on top of the still-water level (y = 0).
     const depth = -(sp.p[1] + sp.n[1] * sp.distance) - this.tuning.flowDecayStart;
@@ -536,7 +542,8 @@ export class Bodyboard extends Board {
       }
     }
     // ASSIST: kicking and pumping down the line, and to stay with the wave. Only with the hull on the water, on a wave, and never past the speed asked for.
-    const help = clamp(this.ext.assist || 0, 0, 1) * smooth(.02, .2, c.wetTotal), ride = this.ride;
+    // (Over the crest and on the back of the wave it stops: that wave is gone.)
+    const help = clamp(this.ext.assist || 0, 0, 1) * smooth(.02, .2, c.wetTotal) * smooth(-.16, -.03, s.n[2]), ride = this.ride;
     if (help > 0 && !c.recovering && c.isActive && s.wave && ride.side && ride.collapse < .5) {
       const C = c.field.speed(), x = this.p[0], tilt = c.field.crest(x + .5) - c.field.crest(x - .5), u = 1 / Math.hypot(1, tilt);
       const drive = clamp(this.ext.drive || 0, 0, 1), station = clamp(this.ext.station || 0, 0, 2);

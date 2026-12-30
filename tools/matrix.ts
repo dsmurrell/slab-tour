@@ -9,7 +9,7 @@ import { applyStats } from '../src/peel/tricks';
 import { baseStats } from '../src/sim/ride';
 import type { Bodyboard } from '../src/peel/bodyboard';
 const a = process.argv.slice(2), spots = !a[0] || a[0] === 'all' ? [...SPOT_IDS] : a[0].split(','), sizes = (a[1] ?? '1,1.5,2').split(',').map(Number), N = +(a[3] ?? 10), trace = +(a[4] ?? 0);
-/** Seconds of riding watched: a move is over well before a whole ride is. */ const CAP = (plan: string) => +(process.env.CAP ?? (plan === 'cruise' || plan === 'weave' || plan === 'tube' ? 14 : 7.5));
+/** Seconds of riding watched: a move is over well before a whole ride is. */ const CAP = (plan: string) => +(process.env.CAP ?? (plan === 'cruise' || plan === 'weave' || plan === 'human' || plan.startsWith('hold') || plan === 'high' || plan === 'low' || plan === 'tube' ? 14 : 7.5));
 type Mem = Record<string, number>;
 /** What the player does once up: `t` seconds riding, sx > 0 = toward the open face's far side is mirrored for rights. */
 type Plan = (t: number, b: Bodyboard, m: Mem) => Partial<Intent>;
@@ -22,6 +22,9 @@ const launch = (air: (ta: number) => Partial<Intent> = () => ({})): Plan => (t, 
 const PLANS: Record<string, { move?: string; f: Plan }> = {
   cruise: { f: () => ({}) },
   weave: { f: t => ({ sx: Math.sin(t * 1.6) > 0 ? -1 : 0.7 }) },
+  // Like a person at the keys: holds and lets go of the arrows for a while each, now and then a trick key.
+  human: { f: (t, b, m) => { const h = (k: number) => { const v = Math.sin((k + 1) * 127.1 + b.scale * 311.7 + (m.off ??= b.p[0]) * 74.7) * 43758.5453; return v - Math.floor(v); }, k = Math.floor(t / 0.7), a = h(k), c = h(k + 500); return { sx: a < 0.3 ? -1 : a < 0.5 ? 1 : 0, sy: c < 0.15 ? 1 : c < 0.3 ? -1 : 0 }; } },
+  holdup: { f: () => ({ sy: 1 }) }, holdback: { f: () => ({ sy: -1 }) }, high: { f: () => ({ sx: -1 }) }, low: { f: () => ({ sx: 1 }) },
   tube: { move: 'tube', f: (t, b, m) => { const r = b.ride; if (r.inBarrel) m.in = (m.in ?? 0) + DT; return { stall: t > 1 && (m.in ?? 0) < 2 }; } },
   cutback: { move: 'cutback', f: t => ({ sx: t > 2 && t < 3.1 ? 1 : 0 }) },
   snap: { move: 'snap', f: (t, b, m) => { if (t > 2.3 && b.controls.lean * b.ride.side > 0.6) m.off ??= t; /* held until the board has come round */ return { sx: t > 2 && t < Math.min(5, (m.off ?? 9) + 0.4) ? -1 : 0 }; } },
