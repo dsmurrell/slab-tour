@@ -212,7 +212,7 @@ export class Pilot {
     if (go && !r.diving) {
       // Paddling for a wave: unless the player steers, swing round to the take-off heading (on the spot if it is far off), weight back so the nose stays up.
       if (r.waveId !== null || this.waveNear) {
-        out.trim = it.sy !== 0 ? it.sy : T.catchTrim;
+        out.trim = it.sy < 0 ? it.sy : T.catchTrim; // (Forward is also the paddle key: it must not push the nose under.)
         // Kicking hard as the face stands up: into it early and already angled along it.
         const steep = clamp((1 - b.surfaceNormal[1] - 0.015) / 0.05, 0, 1); if (Math.abs(headingDeg(b) - side * T.takeoff) < 60) { out.station = steep; out.drive = steep; }
         if (it.sx === 0) {
