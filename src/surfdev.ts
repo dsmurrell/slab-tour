@@ -1,4 +1,4 @@
-// Playable prototype of the force-based ride: ?surf[&scale=0.45][&look=coastal][&q=1][&mode=ski|paddle][&assist=0|1][&hold]
+// Playable prototype of the force-based ride: ?surf[&scale=0.45][&look=coastal][&q=1][&mode=ski|paddle][&hold]
 // Stick: arrows or WASD. Space: paddle and kick. Shift: stall. F: duck dive. E: call the ski. C: camera. R: back to the lineup.
 // window.SD = { session, view, adv(seconds, intent) } for headless driving. Never part of the shipped game.
 import { Engine } from './render/engine';
@@ -12,7 +12,7 @@ export async function surfdev() {
   const Q = new URLSearchParams(location.search), cv = document.querySelector('#gl') as HTMLCanvasElement; cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block'; document.getElementById('ui')?.remove();
   const q = +(Q.get('q') ?? 1) as Quality, eng = new Engine(cv); eng.setQuality(q);
   const field = new WaveField({ scale: +(Q.get('scale') ?? 0.45) }), mode = Q.get('mode') === 'paddle' ? 'paddle' : 'ski';
-  const S = new Session(field, ['you'], { returnMode: mode, startOut: mode === 'paddle' }), me = S.surfer('you'); me.pilot.level = Q.get('assist') === '0' ? 0 : 1;
+  const S = new Session(field, ['you'], { returnMode: mode, startOut: mode === 'paddle' }), me = S.surfer('you');
   const view = new SurfView(eng, S, { look: (Q.get('look') ?? 'coastal') as LookName, quality: q });
   const K = new Set<string>(), cams: CamMode[] = ['chase', 'beach', 'high']; addEventListener('keydown', e => { K.add(e.code); if (e.code === 'KeyC') view.mode = cams[(cams.indexOf(view.mode) + 1) % 3]; if (e.code === 'KeyE') S.callSki(me); if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); }); addEventListener('keyup', e => K.delete(e.code)); addEventListener('blur', () => K.clear());
   const h = (...c: string[]) => c.some(k => K.has(k)) ? 1 : 0, it = noIntent();

@@ -15,7 +15,7 @@ export function rivalDriver(skill: number, seed: number, repertoire?: readonly M
   return (s, heat) => {
     const S = heat.session, c = Math.sqrt(S.L), b = s.board, it = bot.intent(b, S.field, S.t, S.opt.side, DT);
     // A rival's fitness and feel follow their rating, as the player's follow training and gear.
-    if (!set) { set = true; applyStats(b, s.pilot, { speed: g, turn: g, pop: g, hold: g, balance: g, moves: new Set(rep) }); s.watch.moves = new Set(rep); }
+    if (!set) { set = true; s.pilot.level = 1; applyStats(b, s.pilot, { speed: g, turn: g, pop: g, hold: g, balance: g, moves: new Set(rep) }); s.watch.moves = new Set(rep); }
     if (b.status !== 'active') return it;
     // Weaker riders run out of ideas and wave sooner: they straighten out and pull off early.
     if (s.phase === 'riding') { if (rode === 0) { const h = Math.imul(++nth + seed, 2246822519) >>> 0; limit = (5 + 20 * skill * skill + 5 * (h % 1000) / 1000) * c; } rode += DT; if (heat.warned(s.id) || (rode > limit && !b.ride.airborne && !b.ride.inBarrel)) S.kickOut(s); return it; }

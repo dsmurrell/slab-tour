@@ -2,7 +2,7 @@
 // and the two ways back to the lineup: paddle it (duck-diving the white water) or take the ski.
 // The wave is a pure function of the shared clock, so a session never moves time: riders only ever move themselves.
 import { Bodyboard, createBodyboard, type BodyboardInput } from './bodyboard';
-import { Pilot, noIntent, headingDeg, type Intent } from './pilot';
+import { ASSIST, Pilot, noIntent, headingDeg, type Intent } from './pilot';
 import { qrot } from './vec';
 import { TrickWatch, type TrickEvent } from './tricks';
 import type { Wave, WaveField } from './wave';
@@ -34,7 +34,7 @@ export class Surfer {
     if (this.phase !== B.phase) { this.phase = B.phase; this.phaseTime = 0; } this.committed = B.committed < 0 ? null : B.committed;
     if (B.wave < 0) this.ride = null; else if (!this.ride || this.ride.wave !== B.wave) this.ride = { rider: this.id, wave: B.wave, start: tick * DT, time: 0, distance: 0, topSpeed: 0, barrel: 0, airs: 0, bestAir: 0, wiped: false, why: '' };
   }
-  readonly board: Bodyboard; readonly pilot = new Pilot(); phase: Phase = 'lineup'; intent: Intent = noIntent(); input: BodyboardInput = { lean: 0, trim: 0, paddle: 0 };
+  readonly board: Bodyboard; /** A player's hands unless a driver takes over (`level` 1). */ readonly pilot = new Pilot(); phase: Phase = 'lineup'; intent: Intent = noIntent(); input: BodyboardInput = { lean: 0, trim: 0, paddle: 0 };
   /** Seconds in the current phase. */ phaseTime = 0; ride: RideSummary | null = null; last: RideSummary | null = null; lost = 0; wasAir = false; x0 = 0; /** Seconds since the rider last paddled. */ sinceGo = 99; /** Seconds left of a kick-out: steering up and over the back of the wave. */ bail = 0;
   /** Committed paddling at a wave that then passed. */ committed: number | null = null; commitTime = 0; skiT = 0; skiFrom: [number, number, number] = [0, 0, 0]; skiTo: [number, number, number] = [0, 0, 0];
   /** Seconds until the next crest reaches the rider, and which wave. Infinity when the sea is flat. */ eta = Infinity; next: Wave | null = null; /** The next crest is already white water where the rider is. */ bore = false; /** Seconds a latched duck dive still has to run. */ diveHold = 0; private diveWas = false;
@@ -58,8 +58,7 @@ export class Session {
     v = first(w) - first({ ...w, shift: 0 }); if (this.offs.size > 64) this.offs.clear(); this.offs.set(w.id, v); return v; }
   /** Where rider number `slot` waits: spread along the peak so a heat does not stack up. */
   spot(slot: number): [number, number] { const o = this.opt.lineup, L = this.L, k = o.world ? 1 : L, x = (o.world ? o.x : this.opt.side * o.x * L) + (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 4.5 * L; return [x, this.breakZ(x) + o.off * k]; }
-  /** Heading to wait on, degrees from shoreward toward +x. */
-  /** Riders wait looking out to sea, where the sets come from. */ get waitAngle() { return 180; }
+  /** Heading to wait on, degrees from shoreward toward +x: already lined up with the open face, so that paddling is all it takes. (The camera watches the sets.) */ get waitAngle() { return this.opt.side * ASSIST.takeoff; }
   /** Where a paddle-out starts: well inside the break, in the white water. */
   shore(slot: number): [number, number] { const [x] = this.spot(slot), L = this.L; return [x - this.opt.side * 18 * L, this.breakZ(x) + 95 * L]; }
   /** In the take-off zone. Entering needs the rider nearly back at the spot; leaving needs them well inside it. */
@@ -100,13 +99,12 @@ export class Session {
       s.pilot.input(b, it, this.opt.side, s.input, DT);
       if (s.bail > 0) { s.bail -= DT; if (b.status !== 'active') s.bail = 0; else { const held = b.ride.riding || b.ride.inFoam; s.bailFree = held ? 0 : s.bailFree + DT; if (s.bailFree > 0.7) s.bail = 0; else { s.input.lean = b.ride.riding && !b.ride.inFoam ? -this.opt.side : 0; s.input.stall = 1; s.input.trim = -0.6; s.input.paddle = 0; s.input.kick = 0; s.input.pop = 0; /* in the white water: roll under and let it go over */ if (b.ride.inFoam) s.input.dive = 1; } } }
       if (s.pilot.level > 0 && b.status === 'active' && s.phase !== 'riding') {
-        // Duck dive help: one press holds the dive for as long as a bore takes to pass. Paddle-out help: with the stick centred the rider heads for the take-off spot.
+        // Computer riders only. Duck dive: one press holds the dive for as long as a bore takes to pass. Paddle-out: with the stick centred the rider heads for the take-off spot.
         const c = Math.sqrt(this.L); if (s.diveEdge(it.dive) && b.ride.diveReady >= 1) s.diveHold = 3.2 * c; if (s.diveHold > 0) { s.diveHold -= DT; s.input.dive = 1; }
         if ((s.phase === 'out' || s.phase === 'inside') && it.go && it.sx === 0 && !b.ride.riding) { const [tx, tz] = this.spot(s.slot); let e = Math.atan2(tx - b.p[0], tz - 6 * this.L - b.p[2]) * 180 / Math.PI - headingDeg(b); while (e > 180) e -= 360; while (e < -180) e += 360; s.input.lean = Math.max(-1, Math.min(1, -0.03 * e)); s.input.trim = 0; }
-        // Waiting: with hands off, turn to face the beach so the next wave can be paddled for.
-        s.sinceSteer = it.sx !== 0 || it.sy !== 0 ? 0 : s.sinceSteer + DT;
+                s.sinceSteer = it.sx !== 0 || it.sy !== 0 ? 0 : s.sinceSteer + DT;
         if (s.phase === 'lineup' && !it.go && s.sinceSteer > 4 && !b.ride.riding && !s.input.dive) {
-          // Waiting with hands off: drift back to the take-off spot between waves, then sit looking out to sea.
+          // Waiting with hands off: drift back to the take-off spot between waves, then sit on the take-off heading.
           const [sx0, tz] = this.spot(s.slot), tx = sx0 + this.peakOffset(s.next), dx = tx - b.p[0], dz = tz - b.p[2], far = Math.hypot(dx, dz) / this.L; if (far > 5) s.homing = true; else if (far < 2) s.homing = false;
           const move = s.homing && s.eta > 7 * c; let e = (move ? Math.atan2(dx, dz) * 180 / Math.PI : this.waitAngle) - headingDeg(b); while (e > 180) e -= 360; while (e < -180) e += 360;
           if (move && Math.abs(e) < 50) { s.input.paddle = 1; s.input.kick = 0.6; s.input.lean = Math.max(-1, Math.min(1, -0.03 * e)); s.input.trim = 0; } else if (Math.abs(e) > 12) { s.input.paddle = 0; s.input.kick = 0; s.input.lean = e > 0 ? -1 : 1; s.input.trim = 0; } }

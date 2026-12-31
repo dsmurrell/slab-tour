@@ -19,7 +19,7 @@ function drillBox(app: App) { const c = app.career!, train = c.inTraining(); ret
 /** Paddle out at a break with nobody judging. Leave from the pause menu. */
 export function freeSurf(app: App, spotId: string, back: Back) {
   const c = app.career!, spot = SPOTS.find(s => s.id === spotId) ?? c.unlockedSpots()[0], onTour = c.unlockedSpots().some(s => s.id === spot.id), set = app.settings, surf = spotSurf(spot.id, c.save.sessions++ + 1, set.swell); let n = 0, best = 0; app.saveGame(); app.music('ride', 0.4); rideNote.text = '';
-  app.startSurf({ spot, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders: [{ id: YOU, name: c.save.name, vest: VESTS[0], human: true }], me: YOU, format: null, returnMode: set.paddle ? 'paddle' : 'ski', assist: set.assist ? 1 : 0, stats: c.stats(spot, 'training'), looks: { [YOU]: c.riderLook() }, tag: onTour ? spot.name : spot.name + ' · just for fun', box: (onTour ? drillBox(app) : null) ?? undefined, seed: c.save.seed ^ c.save.sessions,
+  app.startSurf({ spot, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders: [{ id: YOU, name: c.save.name, vest: VESTS[0], human: true }], me: YOU, format: null, returnMode: set.paddle ? 'paddle' : 'ski', stats: c.stats(spot, 'training'), looks: { [YOU]: c.riderLook() }, tag: onTour ? spot.name : spot.name + ' · just for fun', box: (onTour ? drillBox(app) : null) ?? undefined, seed: c.save.seed ^ c.save.sessions,
     onFeed: f => { if (f.kind !== 'score' || f.rider !== YOU) return; n++; best = Math.max(best, f.card.score); if (!onTour) return; const steps = c.liveRide(noteOf(f, spot.wave.reef), landed(f)); app.saveGame(); app.surfHud.setBox(drillBox(app)); for (const s of steps) if (s.learned) { app.sfx('learn'); app.surfHud.pop(s.name + ' learned', 'You can use it in contests now', 'big'); } },
     onDone: () => back(), onQuit: () => { if (n) toast(app, `${n} wave${n === 1 ? '' : 's'} ridden, best ${best.toFixed(2)}.`); back(); } });
 }
@@ -34,7 +34,7 @@ export function liveContest(app: App, heat: Heat, done: () => void) {
     const k = 1200 / fmt.length; heat.live(waves.map(w => ({ ...w, t: Math.min(1200, Math.max(0, w.t * k)) })), notes); rideNote.text = ''; done();
   };
   rideNote.text = 'Leaving the water ends your heat with the scores you have.'; app.music('heat', 0.6);
-  app.startSurf({ spot: sp, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders, me: YOU, format: fmt, returnMode: set.paddle ? 'paddle' : 'ski', assist: set.assist ? 1 : 0, stats: c.stats(sp, 'contest'), looks: { [YOU]: c.riderLook() }, tag: `${sp.name} · ${heat.setup.title.split(', ').pop()}`, seed: heat.setup.seed,
+  app.startSurf({ spot: sp, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders, me: YOU, format: fmt, returnMode: set.paddle ? 'paddle' : 'ski', stats: c.stats(sp, 'contest'), looks: { [YOU]: c.riderLook() }, tag: `${sp.name} · ${heat.setup.title.split(', ').pop()}`, seed: heat.setup.seed,
     setup: live => { for (const r of riders) if (!r.human) { const rv = rivalById(r.id); live.drive(r.id, rivalDriver(rv ? c.rivalRating(rv) : 0.5, heat.setup.seed ^ Math.imul(riders.indexOf(r) + 1, 7919))); } },
     onFeed: f => { if (f.kind !== 'score') return; waves.push({ t: f.t, id: f.rider, score: f.card.score }); if (f.rider === YOU) notes.push(noteOf(f, sp.wave.reef)); },
     onDone: book, onQuit: book });

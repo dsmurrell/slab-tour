@@ -27,8 +27,9 @@ npm test         # simulation and career tests
 | Pause | Esc or P | Start | Pause |
 
 Point the stick where you want to go. Drop down the face for speed, turn off the bottom, and drive up into the
-lip to launch. With riding help on, Space on the face climbs and launches for you, and Roll or Flip
-on the face launches and does the trick. Start a trick early in the air so it finishes before you land. On hollow
+lip to launch. Every turn is yours: nothing steers or pushes the board unless a key is held.
+Hold W to paddle and, on the wave, to lean forward for speed. Steer up the face and press Space near the top to
+launch; Roll or Flip there launches and does the trick. Start a trick early in the air so it finishes before you land. On hollow
 waves, hold Stall to sit in the barrel, then let go to run for the exit.
 
 ## How it is built
@@ -49,6 +50,6 @@ After a change to scoring, run `season.ts par` and paste the `par` line into `RI
 ## Wave and board physics
 
 The water, the breaking wave and the rigid-body board in `src/peel` are a TypeScript port of PEEL
-(https://sadastra.com/peel.html), whose code is released under CC0. The prone bodyboard, the assisted
+(https://sadastra.com/peel.html), whose code is released under CC0. The prone bodyboard, the rider's
 controls, trick detection, the rival bot, the eight spots, heats with priority and judging, and online
 rooms are built on top of it. `tools/peel-*.ts` are its headless labs.

@@ -5,6 +5,7 @@ import { Bodyboard, type BodyboardInput } from '../src/peel/bodyboard';
 import { WaveField, type Wave } from '../src/peel/wave';
 import { H } from '../src/peel/config';
 import { qrot } from '../src/peel/vec';
+import { Session } from '../src/peel/session';
 import { Pilot, noIntent } from '../src/peel/pilot';
 import { TrickWatch, applyStats, type TrickEvent } from '../src/peel/tricks';
 import { BotPilot } from '../src/peel/botPilot';
@@ -204,8 +205,36 @@ describe('assisted moves', () => {
     const w = aWave(), x = 62 * L, z = breakZ(x, w.gain) - 42 * L, crestAt = field.passage(w, x, z);
     const b = new Bodyboard(), pilot = new Pilot(), bot = new BotPilot({ skill: .6, seed: 5 }), out = { lean: 0, trim: 0, paddle: 0 };
     let tick = Math.round((crestAt - 7 * C) / H), rode = 0;
-    b.reset({ x, worldZ: z, angle: 180, speed: 0 }, field, tick);
+    pilot.level = 1; b.reset({ x, worldZ: z, angle: 180, speed: 0 }, field, tick);
     for (let i = 0; i < 14 * 180; i++) { pilot.waveNear = true; pilot.input(b, bot.intent(b, field, tick * H, 1, H), 1, out, H); b.step(H, out, field, ++tick); if (b.ride.riding) rode += H; }
     expect(finite(b)).toBe(true); expect(rode).toBeGreaterThan(3);
+  });
+});
+
+describe("the player's own hands", () => {
+  /** Paddle into the wave holding forward, then ride with `it`. */
+  const rideWith = (it: Partial<ReturnType<typeof noIntent>>, secs: number) => {
+    const w = aWave(), side = 1 as const, S = new Session(field, ['me'], { side }, 0), me = S.surfer('me'), at = field.passage(w, me.board.p[0], me.board.p[2]);
+    S.tick = Math.round((at - 4.5 * C) / H); let rode = 0; const inputs: BodyboardInput[] = [];
+    for (let i = 0; i < 14 * 180 && rode < secs; i++) { const on = me.phase === 'riding'; if (on) rode += H; S.step({ me: { ...noIntent(), ...(on ? it : { go: true }) } }); if (on && rode > .5) inputs.push({ ...me.input }); if (rode > 0 && me.phase !== 'riding') break; }
+    return { rode, inputs, me };
+  };
+
+  it('is what a rider has unless a driver takes over', () => { expect(new Pilot().level).toBe(0); });
+
+  it('hands off on a wave: no lean, no push, no kick', () => {
+    const { rode, inputs } = rideWith({}, 3); expect(rode).toBeGreaterThan(.6); expect(inputs.length).toBeGreaterThan(10);
+    for (const i of inputs) for (const k of ['lean', 'paddle', 'kick', 'drive', 'station', 'climb', 'ease', 'pop', 'spin', 'roll', 'flip', 'stall', 'dive'] as const) expect(Math.abs(i[k] ?? 0)).toBe(0);
+  });
+
+  it('hands off in the line-up: the rider neither turns nor swims', () => {
+    const S = new Session(field, ['me'], { side: 1 }, 0), me = S.surfer('me');
+    for (let i = 0; i < 25 * 180; i++) { S.step({}); if (me.phase !== 'lineup' || me.board.ride.waveId !== null) continue; expect(Math.abs(me.input.lean)).toBe(0); expect(me.input.paddle).toBe(0); expect(me.input.kick).toBe(0); }
+  });
+
+  it('holding forward from the take-off rides the wave', () => { expect(rideWith({ sy: 1 }, 5).rode).toBeGreaterThan(4.9); });
+
+  it('a held key eases off before the board points out to sea', () => {
+    const { me } = rideWith({ sx: -1, sy: 1 }, 2.5); expect(Math.abs(heading(me.board))).toBeLessThan(125);
   });
 });

@@ -57,7 +57,7 @@ function lobby(app: App, room: Room, back: Back) {
 function startHeat(app: App, room: Room, card: HeatCard, me: string, make: () => RunHeat, back: Back) {
   const surf = spotSurf(card.opts.spot, card.seed, card.opts.size), looks: Record<string, RiderLook> = {}; for (const r of card.riders) looks[r.id] = r.look; rideNote.text = 'Leaving the water takes you out of this heat.'; app.music('heat', 0.6);
   const done = (heat: RunHeat) => { rideNote.text = ''; if (heat.broken) return; room.finish(heat); if (room.state.phase === 'results') results(app, room, back); else { app.show('roomresult', h('div.screen.scrim', h('div.card.stack', h('h2', 'Heat over'), h('p', 'Waiting for the scores…')))); } };
-  app.startSurf({ spot: surf.spot, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders: card.riders, me, format: FORMATS[card.opts.format], returnMode: card.opts.ret, assist: app.settings.assist ? 1 : 0, looks, tag: `${surf.spot.name} · heat ${card.n}`, seed: card.seed, online: true, make, onDone: done,
+  app.startSurf({ spot: surf.spot, field: surf.field, side: surf.side, sky: surf.sky, lineup: surf.lineup, riders: card.riders, me, format: FORMATS[card.opts.format], returnMode: card.opts.ret, looks, tag: `${surf.spot.name} · heat ${card.n}`, seed: card.seed, online: true, make, onDone: done,
     onQuit: () => { rideNote.text = ''; room.leave(); online(app, back); } });
 }
 

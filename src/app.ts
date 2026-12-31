@@ -29,10 +29,10 @@ import { basicDriver } from './sim/rivalDriver';
 import { DT as SURF_DT } from './peel/session';
 
 /** A session on the force-based wave: a free surf (format null) or a heat. */
-export interface SurfOpts { spot: Spot; field: WaveField; side: 1 | -1; riders: HeatRider[]; me: string; format: HeatFormat | null; returnMode: 'ski' | 'paddle'; assist: 0 | 1; /** The player's gear, training and learned moves. */ stats?: RiderStats; looks?: Record<string, RiderLook>; sky?: LookName; tag: string; box?: Node | string; seed: number; lineup?: { x: number; off: number; angle: number; world?: boolean }; /** Plug in bots and the trick watcher. */ setup?: (heat: LiveHeat) => void; /** Build the heat some other way: a guest's copy of a host's heat, or a host's heat with its network side attached. */ make?: () => RunHeat; /** Other people are in this heat: it cannot be paused, and it keeps time while the tab is hidden. */ online?: boolean; /** Everything the heat reports, as it happens. */ onFeed?: (f: Feed, heat: RunHeat) => void; onDone: (heat: RunHeat) => void; onQuit?: (heat: RunHeat) => void }
+export interface SurfOpts { spot: Spot; field: WaveField; side: 1 | -1; riders: HeatRider[]; me: string; format: HeatFormat | null; returnMode: 'ski' | 'paddle'; /** The player's gear, training and learned moves. */ stats?: RiderStats; looks?: Record<string, RiderLook>; sky?: LookName; tag: string; box?: Node | string; seed: number; lineup?: { x: number; off: number; angle: number; world?: boolean }; /** Plug in bots and the trick watcher. */ setup?: (heat: LiveHeat) => void; /** Build the heat some other way: a guest's copy of a host's heat, or a host's heat with its network side attached. */ make?: () => RunHeat; /** Other people are in this heat: it cannot be paused, and it keeps time while the tab is hidden. */ online?: boolean; /** Everything the heat reports, as it happens. */ onFeed?: (f: Feed, heat: RunHeat) => void; onDone: (heat: RunHeat) => void; onQuit?: (heat: RunHeat) => void }
 /** The scene behind the menus: a rider surfing the break on their own. */
 interface Attract { key: string; heat: LiveHeat; view: SurfView }
-interface Surf { /** Forward is being held from a paddle. */ fwd?: boolean; /** Seconds Stall has been held in the white water. */ foamStall?: number; o: SurfOpts; heat: RunHeat; view: SurfView; intent: Intent; doneT: number; wasRiding: boolean }
+interface Surf { /** Seconds Stall has been held in the white water. */ foamStall?: number; o: SurfOpts; heat: RunHeat; view: SurfView; intent: Intent; doneT: number; wasRiding: boolean }
 
 export interface RideOpts { spot: Spot; wave: Wave; stats: RiderStats; look?: RiderLook; tag: string; box?: Node | string; canRestart?: boolean; seed?: number; onDone: (card: Card, ride: Ride) => void; onQuit?: () => void; }
 export class App {
@@ -82,7 +82,7 @@ export class App {
   /** Paddle out at a spot on the force-based wave. */
   startSurf(o: SurfOpts) {
     this.dropSurf(); this.dropAttract(); this.hubOn = false; this.opts = null; this.ride = null; this.bot = null; this.ended = false; this.paused = false; this.acc = 0; this.ctl.hush(); this.show('', null); this.hud.el.classList.remove('on');
-    let heat: RunHeat; if (o.make) heat = o.make(); else { const h = new LiveHeat({ field: o.field, riders: o.riders, format: o.format, seed: o.seed, session: { returnMode: o.returnMode, side: o.side, ...(o.lineup ? { lineup: o.lineup } : {}) } }); o.setup?.(h); heat = h; } { const me = heat.session.surfer(o.me); if (o.stats) { applyStats(me.board, me.pilot, o.stats); me.watch.moves = o.stats.moves; } me.pilot.level = o.assist; } this.awake(!!o.online);
+    let heat: RunHeat; if (o.make) heat = o.make(); else { const h = new LiveHeat({ field: o.field, riders: o.riders, format: o.format, seed: o.seed, session: { returnMode: o.returnMode, side: o.side, ...(o.lineup ? { lineup: o.lineup } : {}) } }); o.setup?.(h); heat = h; } { const me = heat.session.surfer(o.me); if (o.stats) { applyStats(me.board, me.pilot, o.stats); me.watch.moves = o.stats.moves; } } this.awake(!!o.online);
     const looks: Record<string, RiderLook> = {}; for (const r of o.riders) looks[r.id] = { ...(o.looks?.[r.id] ?? lookFor(r.name + r.id)), ...(o.format ? { suit2: r.vest } : {}) };
     const view = new SurfView(this.eng, heat.session, { look: o.sky, quality: this.settings.quality as 0 | 1 | 2, riders: looks }); view.focusId = o.me;
     this.surf = { o, heat, view, intent: noIntent(), doneT: 0, wasRiding: false }; this.surfHud.reset(heat, o.me, o.tag, o.box); this.surfHud.el.classList.add('on'); this.touch.show(true);
@@ -92,13 +92,12 @@ export class App {
   private surfSim(dt: number, cap = 14) {
     const s = this.surf!, H = s.heat, S = H.session, me = S.surfer(s.o.me), b = me.board, raw = this.ctl.read(this.inp, 1), it = s.intent, riding = me.phase === 'riding';
     it.sx = raw.sx; it.sy = raw.sy; it.go = raw.pop;
-    // With riding help on, pushing forward paddles too. Once the wave has you, forward means nothing until it is let go, so a held key does not steer the take-off.
     // The stall pull-out: holding Stall in the white water sinks the board and lets the wave go over, as riders really do.
-    // With riding help, pulling back is the hard stall: weight back, nose up, legs dragging.
-    const pull = me.pilot.level > 0 && raw.sy < -0.5 && (riding || b.ride.riding), stalling = raw.stall || pull;
+    // Pulling back is the hard stall: weight back, nose up, legs dragging.
+    const pull = raw.sy < -0.5 && (riding || b.ride.riding), stalling = raw.stall || pull;
     s.foamStall = stalling && b.ride.inFoam && b.ride.riding && b.status === 'active' && me.bail <= 0 ? (s.foamStall ?? 0) + dt : 0; if (s.foamStall > 0.8) { s.foamStall = 0; if (S.kickOut(me)) this.surfHud.say('Ducked under the white water', 1.8); }
-    // Off a wave the forward key paddles, with or without riding help: there is nothing else for it to do there. On a wave it is weight forward.
-    { const fwd = raw.sy > 0.5, on = riding || b.ride.riding || b.ride.airborne; if (!fwd) s.fwd = false; else if (!on) { s.fwd = true; it.go = true; it.sy = 0; } else if (s.fwd) it.sy = 0; } it.stall = riding && stalling; it.dive = !riding && raw.stall; const x = it as Intent & { spin?: boolean; roll?: boolean; flip?: boolean }; x.spin = raw.spin; x.roll = raw.roll; x.flip = raw.flip;
+    // Off a wave the forward key paddles. On a wave it is weight forward, for speed: held through the take-off it goes from one to the other.
+    if (raw.sy > 0.5 && !(riding || b.ride.riding || b.ride.airborne)) { it.go = true; it.sy = 0; } it.stall = riding && stalling; it.dive = !riding && raw.stall; const x = it as Intent & { spin?: boolean; roll?: boolean; flip?: boolean }; x.spin = raw.spin; x.roll = raw.roll; x.flip = raw.flip;
     const mine = { [s.o.me]: it }, target = H.pace?.(performance.now()); let n = 0;
     if (target === undefined) { this.acc += dt * this.slow; while (this.acc >= SURF_DT && n++ < cap) { this.acc -= SURF_DT; H.step(mine); } if (n >= cap) this.acc = 0; }
     else if (target !== null) { if (target - S.tick > 180 || target < S.tick - 180) S.tick = target - 1; while (S.tick < target && n++ < cap) H.step(mine); }
