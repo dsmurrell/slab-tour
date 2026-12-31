@@ -26,13 +26,14 @@ import { noIntent, type Intent } from './peel/pilot';
 import { spotSurf } from './sim/surfSetup';
 import { applyStats } from './peel/tricks';
 import { basicDriver } from './sim/rivalDriver';
+import { MOVES } from './sim/moves';
 import { DT as SURF_DT } from './peel/session';
 
 /** A session on the force-based wave: a free surf (format null) or a heat. */
 export interface SurfOpts { spot: Spot; field: WaveField; side: 1 | -1; riders: HeatRider[]; me: string; format: HeatFormat | null; returnMode: 'ski' | 'paddle'; /** The player's gear, training and learned moves. */ stats?: RiderStats; looks?: Record<string, RiderLook>; sky?: LookName; tag: string; box?: Node | string; seed: number; lineup?: { x: number; off: number; angle: number; world?: boolean }; /** Plug in bots and the trick watcher. */ setup?: (heat: LiveHeat) => void; /** Build the heat some other way: a guest's copy of a host's heat, or a host's heat with its network side attached. */ make?: () => RunHeat; /** Other people are in this heat: it cannot be paused, and it keeps time while the tab is hidden. */ online?: boolean; /** Everything the heat reports, as it happens. */ onFeed?: (f: Feed, heat: RunHeat) => void; onDone: (heat: RunHeat) => void; onQuit?: (heat: RunHeat) => void }
 /** The scene behind the menus: a rider surfing the break on their own. */
 interface Attract { key: string; heat: LiveHeat; view: SurfView }
-interface Surf { /** Seconds Stall has been held in the white water. */ foamStall?: number; o: SurfOpts; heat: RunHeat; view: SurfView; intent: Intent; doneT: number; wasRiding: boolean }
+interface Surf { /** Seconds Stall has been held in the white water. */ foamStall?: number; /** A trick key was down last frame. */ keyWas?: boolean; o: SurfOpts; heat: RunHeat; view: SurfView; intent: Intent; doneT: number; wasRiding: boolean }
 
 export interface RideOpts { spot: Spot; wave: Wave; stats: RiderStats; look?: RiderLook; tag: string; box?: Node | string; canRestart?: boolean; seed?: number; onDone: (card: Card, ride: Ride) => void; onQuit?: () => void; }
 export class App {
@@ -98,6 +99,8 @@ export class App {
     s.foamStall = stalling && b.ride.inFoam && b.ride.riding && b.status === 'active' && me.bail <= 0 ? (s.foamStall ?? 0) + dt : 0; if (s.foamStall > 0.8) { s.foamStall = 0; if (S.kickOut(me)) this.surfHud.say('Ducked under the white water', 1.8); }
     // Off a wave the forward key paddles. On a wave it is weight forward, for speed: held through the take-off it goes from one to the other.
     if (raw.sy > 0.5 && !(riding || b.ride.riding || b.ride.airborne)) { it.go = true; it.sy = 0; } it.stall = riding && stalling; it.dive = !riding && raw.stall; const x = it as Intent & { spin?: boolean; roll?: boolean; flip?: boolean }; x.spin = raw.spin; x.roll = raw.roll; x.flip = raw.flip;
+    { // A trick key for a move this rider has not learned does nothing: say so.
+      const M = me.pilot.moves, no = !M || !riding ? null : raw.roll && !s.keyWas && !M.has('rollo') ? 'rollo' : raw.flip && !s.keyWas && !M.has('backflip') ? 'backflip' : raw.spin && !s.keyWas && b.ride.airborne && !M.has('airfwd') ? 'airfwd' : null; if (no) this.surfHud.say(`You have not learned ${MOVES[no].name} yet. Practise it in a free surf, or take the lesson.`, 3); s.keyWas = raw.roll || raw.flip || raw.spin; }
     const mine = { [s.o.me]: it }, target = H.pace?.(performance.now()); let n = 0;
     if (target === undefined) { this.acc += dt * this.slow; while (this.acc >= SURF_DT && n++ < cap) { this.acc -= SURF_DT; H.step(mine); } if (n >= cap) this.acc = 0; }
     else if (target !== null) { if (target - S.tick > 180 || target < S.tick - 180) S.tick = target - 1; while (S.tick < target && n++ < cap) H.step(mine); }

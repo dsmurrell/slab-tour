@@ -21,7 +21,7 @@ export interface AssistTuning {
   /** How far the stick moves that target. */ faceUp: number; faceDown: number;
   /** Stick travel beyond which the rider goes for the lip. */ hit: number;
   leanBase: number; leanP: number; leanD: number; /** Slow correction of leanBase, per second, and its limit. */ leanI: number; leanIMax: number; /** Lean per m/s of falling back up the face relative to the wave, and the most lean away from the wave the hands add. */ leanU: number; leanAway: number; /** Damping of a climb on vertical speed. */ leanD4: number;
-  /** Direct riding: seconds for a held key to reach a working lean, that lean, and seconds more to reach a full one. */ leanIn: number; leanHeld: number; leanFull: number; /** Direct riding: heading a held key turns up to on the face and the least it stops at, degrees, how fast it may climb against the wave, m/s at scale 1, and the heading it carves back to. */ riseBy: number; riseHd: number; riseMax: number; backHd: number;
+  /** Direct riding: seconds for a held key to reach a working lean, that lean, and seconds more to reach a full one. */ leanIn: number; leanHeld: number; leanFull: number; /** Direct riding: heading a held key turns up to on the face and the least it stops at, degrees, how fast it may climb against the wave, m/s at scale 1, and the heading it carves back to. */ riseBy: number; riseHd: number; riseMax: number; backHd: number; /** How hard holding toward the wave works up the face, 0..1. */ climbHeld: number; /** The same limits while a key is only tapped, and seconds of holding before it turns into a climb, and for it to come on. */ lineBy: number; lineHd: number; digAfter: number; digIn: number;
   /** Take-off heading from shoreward toward the open face, degrees. */ takeoff: number; steerGain: number; catchTrim: number;
   /** Heading error beyond which the rider pivots on the spot before paddling, degrees. */ pivot: number;
   /** Face height at which a lip hit turns back (stick) or springs (launch). */ top: number; popFace: number;
@@ -32,7 +32,7 @@ export interface AssistTuning {
   /** Seconds the rider looks ahead when judging the top, and the steepest heading of a climb, degrees. */ topLook: number; climbHd: number; /** Speed along the wave needed before a launch, m/s at scale 1 (times sqrt(scale)). */ launchSpeed: number; /** Lowest face position a launch run-up starts from, and the speed of falling behind the wave (m/s at scale 0.45) at which the rider springs at once rather than lose it. */ launchFace: number; popDrift: number; /** No climb for a top turn where the lip is already throwing: curl above this, or the broken section nearer than this many metres at scale 1. */ throwCurl: number; throwNear: number; /** Highest line held inside a breaking section. */ tubeFace: number; /** Heading a cutback carves round to, degrees from shoreward toward the open face (negative = back toward the curl). */ cutHd: number;
 }
 export const ASSIST: AssistTuning = {
-  face: 0.34, faceUp: 0.36, faceDown: 0.28, hit: 0.85, leanBase: 0.3, leanP: 0.7, leanD: 0.15, leanI: 0.25, leanIMax: 0.25, leanU: 0.4, leanAway: 0.6, leanD4: 0.4, leanIn: 0.12, leanHeld: 0.4, leanFull: 0.8, riseBy: 4.5, riseHd: 95, riseMax: 4.5, backHd: -60,
+  face: 0.34, faceUp: 0.36, faceDown: 0.28, hit: 0.85, leanBase: 0.3, leanP: 0.7, leanD: 0.15, leanI: 0.25, leanIMax: 0.25, leanU: 0.4, leanAway: 0.6, leanD4: 0.4, leanIn: 0.12, leanHeld: 0.4, leanFull: 0.8, riseBy: 6, riseHd: 100, riseMax: 6, backHd: -60, climbHeld: 1, lineBy: 2.5, lineHd: 70, digAfter: 0.4, digIn: 0.25,
   takeoff: 30, steerGain: 0.02, catchTrim: -0.4, pivot: 40, top: 0.8, popFace: 0.7, snapHd: 45, snapLean: 1, snapTime: 0.55, settle: 0.35, invert: 2.1, stallFace: 0.34, forward: 0.4, tubeDeep: -8, topLook: 0.25, climbHd: 80, launchSpeed: 6.4, launchFace: 0.14, throwCurl: 0.12, throwNear: 0.5, popDrift: 99, tubeFace: 0.2, cutHd: -25,
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -42,7 +42,7 @@ export const headingDeg = (b: Bodyboard) => { const F = qrot(b.q, [1, 0, 0]); re
 
 export type PilotMode = 'wait' | 'line' | 'climb' | 'snap' | 'cut' | 'back' | 'spin' | 'air';
 type B4 = [boolean, boolean, boolean, boolean]; type N3 = [number, number, number];
-export interface PilotSnapshot { mode: PilotMode; clock: number; lean: number; popArmed: boolean; popSent: number; target: N3; spinTo: number; prev: B4; wasAir: boolean; buffer: N3; faceWas: number; faceRate: number; armed: number; sincePop?: number; queue?: N3 }
+export interface PilotSnapshot { mode: PilotMode; clock: number; lean: number; popArmed: boolean; popSent: number; target: N3; spinTo: number; prev: B4; wasAir: boolean; buffer: N3; faceWas: number; faceRate: number; armed: number; sincePop?: number; heldInto?: number; queue?: N3 }
 
 export class Pilot {
   /** 0 = the player's own hands, 1 = a computer rider's. */ level: 0 | 1 = 0; tune: AssistTuning = { ...ASSIST };
@@ -53,11 +53,11 @@ export class Pilot {
   /** Rotation asked for in this air about [roll, yaw, pitch], rad. */ private target: N3 = [0, 0, 0];
   private spinTo = 0; private prev: B4 = [false, false, false, false]; private wasAir = false;
   /** Seconds since a trick button was pressed [spin, roll, flip]: a press on the way up counts at take-off. */ private buffer: N3 = [9, 9, 9];
-  private faceWas = NaN; private faceRate = 0; private armed = 0; /** Seconds since the last spring off the lip. */ private sincePop = 9; /** Presses made on the face for the launch to come [spin, roll, flip]. */ private queue: N3 = [0, 0, 0];
+  private faceWas = NaN; private faceRate = 0; private armed = 0; /** Seconds since the last spring off the lip. */ private sincePop = 9; /** Seconds the stick has been held toward the wave. */ private heldInto = 0; /** Presses made on the face for the launch to come [spin, roll, flip]. */ private queue: N3 = [0, 0, 0];
 
-  reset(): void { this.mode = 'wait'; this.clock = 0; this.lean = 0; this.popArmed = false; this.popSent = 0; this.armed = 0; this.target = [0, 0, 0]; this.spinTo = 0; this.prev = [false, false, false, false]; this.wasAir = false; this.buffer = [9, 9, 9]; this.faceWas = NaN; this.faceRate = 0; this.sincePop = 9; this.queue = [0, 0, 0]; }
-  snapshot(): PilotSnapshot { return { mode: this.mode, clock: this.clock, lean: this.lean, popArmed: this.popArmed, popSent: this.popSent, armed: this.armed, target: [...this.target], spinTo: this.spinTo, prev: [...this.prev], wasAir: this.wasAir, buffer: [...this.buffer], faceWas: this.faceWas, faceRate: this.faceRate, sincePop: this.sincePop, queue: [...this.queue] }; }
-  restore(s: PilotSnapshot): void { this.mode = s.mode; this.clock = s.clock; this.lean = s.lean; this.popArmed = s.popArmed; this.popSent = s.popSent; this.armed = s.armed ?? 0; this.target = [...s.target]; this.spinTo = s.spinTo; this.prev = [...s.prev]; this.wasAir = s.wasAir; this.buffer = [...s.buffer]; this.faceWas = s.faceWas; this.faceRate = s.faceRate; this.sincePop = s.sincePop ?? 9; this.queue = s.queue ? [...s.queue] : [0, 0, 0]; }
+  reset(): void { this.mode = 'wait'; this.clock = 0; this.lean = 0; this.popArmed = false; this.popSent = 0; this.armed = 0; this.target = [0, 0, 0]; this.spinTo = 0; this.prev = [false, false, false, false]; this.wasAir = false; this.buffer = [9, 9, 9]; this.faceWas = NaN; this.faceRate = 0; this.sincePop = 9; this.heldInto = 0; this.queue = [0, 0, 0]; }
+  snapshot(): PilotSnapshot { return { mode: this.mode, clock: this.clock, lean: this.lean, popArmed: this.popArmed, popSent: this.popSent, armed: this.armed, target: [...this.target], spinTo: this.spinTo, prev: [...this.prev], wasAir: this.wasAir, buffer: [...this.buffer], faceWas: this.faceWas, faceRate: this.faceRate, sincePop: this.sincePop, heldInto: this.heldInto, queue: [...this.queue] }; }
+  restore(s: PilotSnapshot): void { this.mode = s.mode; this.clock = s.clock; this.lean = s.lean; this.popArmed = s.popArmed; this.popSent = s.popSent; this.armed = s.armed ?? 0; this.target = [...s.target]; this.spinTo = s.spinTo; this.prev = [...s.prev]; this.wasAir = s.wasAir; this.buffer = [...s.buffer]; this.faceWas = s.faceWas; this.faceRate = s.faceRate; this.sincePop = s.sincePop ?? 9; this.heldInto = s.heldInto ?? 0; this.queue = s.queue ? [...s.queue] : [0, 0, 0]; }
   private can(m: MoveId): boolean { return !this.moves || this.moves.has(m); }
   /** Add what a button press asks for to this air's rotation. */
   private ask(which: 0 | 1 | 2, side: number, toCurl: boolean): void {
@@ -221,19 +221,25 @@ export class Pilot {
 
   /** The player's own hands, on the water. Nothing here acts unless a key is held or has just been pressed. */
   private hands(b: Bodyboard, it: Intent, edge: B4, side: 1 | -1, toCurl: boolean, out: BodyboardInput, dt: number): BodyboardInput {
-    const r = b.ride, T = this.tune, k = Math.sqrt(b.scale), a = Math.abs(it.sx), fwd = Math.max(0, it.sy);
+    // Two keys together come in as 0.71 each: steering while leaning forward or back is still full steering.
+    const r = b.ride, T = this.tune, k = Math.sqrt(b.scale), full = Math.min(Math.SQRT2, Math.hypot(it.sx, it.sy) / Math.max(1e-6, Math.abs(it.sx), Math.abs(it.sy)));
+    it = { ...it, sx: clamp(it.sx * full, -1, 1), sy: clamp(it.sy * full, -1, 1) }; const a = Math.abs(it.sx), fwd = Math.max(0, it.sy);
     // A tap is a small lean and a held key a big one, so that keys can hold a line as well as a stick can.
     const most = a <= 0.02 ? 0 : a * Math.min(1, this.lean * it.sx >= 0 && Math.abs(this.lean) >= T.leanHeld * a - 0.01 ? 1 : T.leanHeld), goal = Math.sign(it.sx) * most, rate = Math.abs(this.lean) >= T.leanHeld * a - 0.01 && this.lean * it.sx > 0 && a > 0.02 ? (1 - T.leanHeld) / T.leanFull : T.leanHeld / T.leanIn * (this.lean * it.sx < 0 || a <= 0.02 ? 1.8 : 1);
     this.lean += clamp(goal - this.lean, -rate * dt, rate * dt); out.lean = this.lean;
     if (r.riding) {
       const work = it.stall ? 0 : Math.max(a, fwd), into = -this.lean * side, hd = headingDeg(b) * side;
+      // A tap trims the line a little; a key held for a moment means go up there.
+      this.heldInto = a > 0.5 && it.sx * side < 0 ? this.heldInto + dt : 0; const dig = clamp((this.heldInto - T.digAfter) / T.digIn, 0, 1);
       // A held key turns the board as far as a line up the face (or back round to the curl) and keeps it there: it never spins it out to sea.
       // This only ever eases the player's own turn. It does not make one.
-      if (into > 0) { const steepest = clamp(Math.atan2(r.alongSpeed * side, b.v[2] - r.drift - T.riseBy * k) * 180 / Math.PI, T.riseHd, 115); out.lean *= clamp((steepest - hd) / 25, 0, 1) * clamp((r.drift + T.riseMax * k) / (0.8 * k), 0, 1); }
+      if (into > 0) { const by = T.lineBy + (T.riseBy - T.lineBy) * dig, most = T.lineHd + (T.riseHd - T.lineHd) * dig, max = T.lineBy + (T.riseMax - T.lineBy) * dig; const steepest = clamp(Math.atan2(r.alongSpeed * side, b.v[2] - r.drift - by * k) * 180 / Math.PI, most, 115); out.lean *= clamp((steepest - hd) / 25, 0, 1) * clamp((r.drift + max * k) / (0.8 * k), 0, 1); }
       else if (into < 0) out.lean *= clamp((hd - T.backHd) / 25, 0, 1);
       out.paddle = 0; out.kick = work * 0.5; out.trim = it.sy > 0 ? it.sy * T.forward * 0.5 : it.sy;
       // Speed is made by working the board: leaning forward, or carving. Let go of everything and there is none.
       out.drive = work; out.station = it.stall ? 0.5 : work;
+      // Holding toward the wave works the board up the face, until it is climbing as fast as it can and still stay with the wave.
+      if (into > 0 && !it.stall) out.climb = T.climbHeld * dig * clamp((r.drift + T.riseMax * k) / (0.8 * k), 0, 1);
       if (it.stall && r.hollow > 0.3 && r.sectionDistance < 1 * b.scale) { const deep = (r.sectionDistance - T.tubeDeep * b.scale) / (3 * b.scale); out.stall = clamp(0.3 + deep, 0, 1); out.drive = clamp(0.35 - 1.2 * deep, 0, 1); out.station = 1; }
       if (this.mode === 'spin') {
         const left = this.spinTo - r.turn;

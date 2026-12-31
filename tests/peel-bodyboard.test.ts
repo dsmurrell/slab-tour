@@ -238,3 +238,12 @@ describe("the player's own hands", () => {
     const { me } = rideWith({ sx: -1, sy: 1 }, 2.5); expect(Math.abs(heading(me.board))).toBeLessThan(125);
   });
 });
+
+describe('getting back up to the lip', () => {
+  it('forward and toward the wave held together, as a keyboard sends them, reach the top from the bottom, and Roll there is an El Rollo', () => {
+    const w = aWave(), S = new Session(field, ['me'], { side: 1 }, 0), me = S.surfer('me'), b = me.board, at = field.passage(w, b.p[0], b.p[2]), d = Math.SQRT1_2;
+    S.tick = Math.round((at - 4.5 * C) / H); let up = 0, top = 0; const moves: string[] = [];
+    for (let i = 0; i < 16 * 180 && up < 9; i++) { const on = me.phase === 'riding', it = noIntent(); if (on) up += H; if (!on && !up) it.go = true; else if (up < 2) it.sy = 1; else if (!top) { it.sx = -d; it.sy = d; if (b.ride.facePosition > .7) top = up; } else if (up - top < .12) it.roll = true; S.step({ me: it }); for (const e of S.drain()) if (e.kind === 'trick') moves.push(e.e.move); if (up && !on) break; }
+    expect(top).toBeGreaterThan(0); expect(top - 2).toBeLessThan(3); expect(moves).toContain('rollo');
+  });
+});
