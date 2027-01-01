@@ -129,6 +129,7 @@ export function settingsPanel(app: App): Kid {
     choice('swell', 'Free surf swell', [{ v: 1 as 1 | 1.5 | 2, name: 'Usual' }, { v: 1.5, name: 'Big' }, { v: 2, name: 'Huge' }], s.swell, on('swell')), h('p.fine', 'Big is half as tall again as the usual day at each break; Huge is twice as tall. Contests in the career always run on the usual day.'),
     choice('paddle', 'Getting back out', [{ v: false, name: 'Jet ski' }, { v: true, name: 'Paddle' }], s.paddle, on('paddle')), h('p.fine', 'Paddle: make your own way back through the white water, duck-diving the waves, as in a real contest.'),
     choice('heat', 'Heat length', [{ v: 'quick' as 'quick' | 'club' | 'pro', name: '6 min' }, { v: 'club', name: '10 min' }, { v: 'pro', name: '20 min' }], s.heat, on('heat')),
+    choice('marker', 'Take-off marker', yes, s.marker, on('marker')), h('p.fine', 'A ring of light on the water shows where to wait for the next wave. It closes in as the wave comes and turns gold when it is time to paddle.'),
     choice('coach', 'Coaching hints', yes, s.coach, on('coach')), choice('shake', 'Screen shake', yes, s.shake, on('shake')));
 }
 export function settings(app: App, back: Back) { page(app, { name: 'settings', title: 'Settings', cash: false, back, body: () => settingsPanel(app) }); }

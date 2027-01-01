@@ -54,7 +54,7 @@ export class App {
   newCareer(name: string) { this.career = Career.fresh(name, Date.now()); this.saveGame(); return this.career; }
   saveGame() { if (this.career) writeSave(this.career.toJSON()); }
   deleteCareer() { clearSave(); this.career = null; }
-  applySettings() { const s = this.settings; saveSettings(s); this.eng.setQuality(s.quality); this.hud.coach = s.coach; this.surfHud.coach = s.coach; for (const v of [this.surf?.view, this.attract?.view]) if (v) { if (v === this.surf?.view && !this.surf.play) v.mode = s.camera; v.setQuality(s.quality as 0 | 1 | 2); v.resize(); } if (this.view) this.view.shakeOn = s.shake; this.audio?.setVolume('master', s.master); this.audio?.setVolume('sfx', s.sfx); this.audio?.setVolume('music', s.music); }
+  applySettings() { const s = this.settings; saveSettings(s); this.eng.setQuality(s.quality); this.hud.coach = s.coach; this.surfHud.coach = s.coach; for (const v of [this.surf?.view, this.attract?.view]) if (v) { if (v === this.surf?.view && !this.surf.play) v.mode = s.camera; if (v === this.surf?.view) this.surf.view.marker.on = s.marker; v.setQuality(s.quality as 0 | 1 | 2); v.resize(); } if (this.view) this.view.shakeOn = s.shake; this.audio?.setVolume('master', s.master); this.audio?.setVolume('sfx', s.sfx); this.audio?.setVolume('music', s.music); }
   /** Interface sound. Safe before audio exists. */
   sfx(name: Parameters<GameAudio['ui']>[0]) { this.audio?.ui(name); }
   music(track: Parameters<GameAudio['music']>[0], intensity?: number) { this.audio?.music(track, intensity); }
@@ -86,7 +86,7 @@ export class App {
     this.dropSurf(); this.dropAttract(); this.hubOn = false; this.opts = null; this.ride = null; this.bot = null; this.ended = false; this.paused = false; this.acc = 0; this.ctl.hush(); this.show('', null); this.hud.el.classList.remove('on');
     let heat: RunHeat; if (o.make) heat = o.make(); else { const h = new LiveHeat({ field: o.field, riders: o.riders, format: o.format, seed: o.seed, session: { returnMode: o.returnMode, side: o.side, ...(o.lineup ? { lineup: o.lineup } : {}) } }); o.setup?.(h); heat = h; } { const me = heat.session.surfer(o.me); if (o.stats) { applyStats(me.board, me.pilot, o.stats); me.watch.moves = o.stats.moves; } } this.awake(!!o.online);
     const looks: Record<string, RiderLook> = {}; for (const r of o.riders) looks[r.id] = { ...(o.looks?.[r.id] ?? lookFor(r.name + r.id)), ...(o.format ? { suit2: r.vest } : {}) };
-    const view = new SurfView(this.eng, heat.session, { look: o.sky, quality: this.settings.quality as 0 | 1 | 2, riders: looks }); view.focusId = o.me; view.mode = this.settings.camera;
+    const view = new SurfView(this.eng, heat.session, { look: o.sky, quality: this.settings.quality as 0 | 1 | 2, riders: looks }); view.focusId = o.me; view.mode = this.settings.camera; view.marker.on = this.settings.marker;
     this.surf = { o, heat, view, intent: noIntent(), doneT: 0, wasRiding: false, film: new Recorder() }; this.surfHud.reset(heat, o.me, o.tag, o.box); this.surfHud.el.classList.add('on'); this.touch.show(true);
     const sp = o.spot.wave; this.audio?.pause(false); this.audio?.ambience('none'); this.audio?.rideStart({ H: sp.H, power: sp.power, hollow: sp.hollow, dir: o.spot.dir });
   }

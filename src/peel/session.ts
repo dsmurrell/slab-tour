@@ -1,6 +1,7 @@
 // A surf session on the force-based wave: who is where (paddling out, waiting, riding, washed in), when rides start and end,
 // and the two ways back to the lineup: paddle it (duck-diving the white water) or take the ski.
 // The wave is a pure function of the shared clock, so a session never moves time: riders only ever move themselves.
+import { skiAt, skiRoute, type SkiRoute } from './skiRoute';
 import { Bodyboard, createBodyboard, type BodyboardInput } from './bodyboard';
 import { ASSIST, Pilot, noIntent, headingDeg, type Intent } from './pilot';
 import { qrot } from './vec';
@@ -36,7 +37,7 @@ export class Surfer {
   }
   readonly board: Bodyboard; /** A player's hands unless a driver takes over (`level` 1). */ readonly pilot = new Pilot(); phase: Phase = 'lineup'; intent: Intent = noIntent(); input: BodyboardInput = { lean: 0, trim: 0, paddle: 0 };
   /** Seconds in the current phase. */ phaseTime = 0; ride: RideSummary | null = null; last: RideSummary | null = null; lost = 0; wasAir = false; x0 = 0; /** Seconds since the rider last paddled. */ sinceGo = 99; /** Seconds left of a kick-out: steering up and over the back of the wave. */ bail = 0;
-  /** Committed paddling at a wave that then passed. */ committed: number | null = null; commitTime = 0; skiT = 0; skiFrom: [number, number, number] = [0, 0, 0]; skiTo: [number, number, number] = [0, 0, 0];
+  /** Committed paddling at a wave that then passed. */ committed: number | null = null; commitTime = 0; skiT = 0; /** The way the ski is taking them, planned when it is called. */ route: SkiRoute | null = null; /** Seconds the ski has been holding off for a wave that is about to go over the rider. 0: not called. */ skiWait = 0;
   /** Seconds until the next crest reaches the rider, and which wave. Infinity when the sea is flat. */ eta = Infinity; next: Wave | null = null; /** The next crest is already white water where the rider is. */ bore = false; /** Seconds a latched duck dive still has to run. */ diveHold = 0; private diveWas = false;
   /** True on the tick the dive control goes down. */ diveEdge(now: boolean) { const e = now && !this.diveWas; this.diveWas = now; return e; } rides: RideSummary[] = [];
   constructor(readonly id: string, readonly slot: number) { this.board = createBodyboard(); }
@@ -72,12 +73,17 @@ export class Session {
   /** Pull off the wave: drag the legs, sit back and let it go by. Works from the first moment the wave has the rider, and holds until it has let go. */
   kickOut(s: Surfer) { const r = s.board.ride; if (s.phase !== 'riding' && !r.riding && !r.inFoam) return false; s.bail = 6; s.bailFree = 0; s.committed = null; if (s.phase === 'riding') this.endRide(s, false, 'Pulled off'); return true; }
   /** Ask for the ski: allowed whenever the rider is not on a wave. In paddle mode it is refused. */
+  /** If there is no way round the water from here this moment, the ski holds off and comes as soon as there is. */
   callSki(s: Surfer) {
-    if (this.opt.returnMode !== 'ski' || s.phase === 'riding' || s.phase === 'ski' || s.phase === 'lineup') return false; const [x, z] = this.spot(s.slot);
-    s.skiFrom = [s.board.p[0], s.board.p[1], s.board.p[2]]; s.skiTo = [x, 0, z]; s.skiT = 0; this.setPhase(s, 'ski'); this.events.push({ kind: 'ski', rider: s.id, t: this.t }); return true;
+    if (this.opt.returnMode !== 'ski' || s.phase === 'riding' || s.phase === 'ski' || s.phase === 'lineup') return false; if (s.skiWait === 0) this.sendSki(s); return true;
+  }
+  private sendSki(s: Surfer) {
+    const [x, z] = this.spot(s.slot);
+    s.route = skiRoute(this.field, [s.board.p[0], s.board.p[2]], [x, z], this.opt.side, this.t); if (!s.route.clean && s.skiWait < 12) { s.route = null; s.skiWait = Math.max(s.skiWait, DT); return; }
+    s.skiT = 0; s.skiWait = 0; this.setPhase(s, 'ski'); this.events.push({ kind: 'ski', rider: s.id, t: this.t });
   }
   /** Seconds the ski takes for this trip. */
-  skiTime(s: Surfer) { return Math.min(7, 2.2 + Math.hypot(s.skiTo[0] - s.skiFrom[0], s.skiTo[2] - s.skiFrom[2]) / 16); }
+  skiTime(s: Surfer) { return s.route ? (s.route.points.length - 1) * s.route.dt : 0; }
   private lookAhead(s: Surfer) {
     const p = s.board.p, t = this.t; let best = Infinity, w: Wave | null = null;
     for (const wv of this.field.waves(t)) { const at = this.field.passage(wv, p[0], p[2]); if (at > t - 0.2 && at < best) { best = at; w = wv; } }
@@ -91,10 +97,11 @@ export class Session {
       if (s.remote) { s.phaseTime += DT; s.netShow(this.tick); continue; }
       const b = s.board, it = get(s.id) ?? s.intent; s.intent = it; s.phaseTime += DT; s.sinceGo = it.go ? 0 : s.sinceGo + DT;
       if (s.phase === 'ski') { // towed: the board is carried along the surface, not simulated
-        s.skiT += DT; const T = this.skiTime(s), k = Math.min(1, s.skiT / T), e = k * k * (3 - 2 * k), x = s.skiFrom[0] + (s.skiTo[0] - s.skiFrom[0]) * e, z = s.skiFrom[2] + (s.skiTo[2] - s.skiFrom[2]) * e;
-        if (k >= 1) { this.place(s, 'lineup'); s.committed = null; } else if (this.tick % 6 === 0) { const dx = s.skiTo[0] - s.skiFrom[0], dz = s.skiTo[2] - s.skiFrom[2]; b.reset({ x, worldZ: z, angle: Math.atan2(dx, dz) * 180 / Math.PI, speed: 0 }, this.field, this.tick); }
+        s.skiT += DT;
+        if (!s.route || s.skiT >= this.skiTime(s)) { this.place(s, 'lineup'); s.committed = null; s.route = null; } else if (this.tick % 3 === 0) { const a = skiAt(s.route, s.skiT); b.reset({ x: a.x, worldZ: a.z, angle: Math.hypot(a.dx, a.dz) > 0.5 ? Math.atan2(a.dx, a.dz) * 180 / Math.PI : headingDeg(b), speed: 0 }, this.field, this.tick); }
         continue;
       }
+      if (s.skiWait > 0) { if (s.phase !== 'inside' && s.phase !== 'out') s.skiWait = 0; else { s.skiWait += DT; if (this.tick % 90 === 0) this.sendSki(s); } }
       if ((this.tick + s.slot * 7) % 30 === 0 || s.eta === Infinity) this.lookAhead(s); else s.eta -= DT;
       s.pilot.input(b, it, this.opt.side, s.input, DT);
       if (s.bail > 0) { s.bail -= DT; if (b.status !== 'active') s.bail = 0; else { const held = b.ride.riding || b.ride.inFoam; s.bailFree = held ? 0 : s.bailFree + DT; if (s.bailFree > 0.7) s.bail = 0; else { s.input.lean = b.ride.riding && !b.ride.inFoam ? -this.opt.side : 0; s.input.stall = 1; s.input.trim = -0.6; s.input.paddle = 0; s.input.kick = 0; s.input.pop = 0; /* in the white water: roll under and let it go over */ if (b.ride.inFoam) s.input.dive = 1; } } }

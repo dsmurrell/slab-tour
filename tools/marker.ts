@@ -1,0 +1,8 @@
+// Is the take-off marker in the right place? Waits at the marker, and 3, 6 and 10 (x wave scale) either side of it, paddles when the game says to, and counts waves caught and seconds ridden.
+//   sh tools/ts.sh tools/marker.ts [spots] [sizes]
+import { Session, DT } from '../src/peel/session'; import { noIntent } from '../src/peel/pilot'; import { SPOT_IDS } from '../src/peel/spots'; import { spotSurf } from '../src/sim/surfSetup';
+const ids = process.argv[2]?.split(',') ?? SPOT_IDS, sizes = (process.argv[3] ?? '1,2').split(',').map(Number);
+for (const id of ids) for (const size of sizes) { const u = spotSurf(id, 5, size), f = u.field, c = Math.sqrt(f.scale), ws: any[] = [], got = new Set(); for (let t = 0; ws.length < 7; t += 3) for (const w of f.waves(t)) if (!got.has(w.id)) { got.add(w.id); ws.push(w); } ws.sort((a, b) => a.arrival - b.arrival); const line: string[] = [];
+  for (const off of [-20, -10, -5, 0, 5, 10, 20]) { let caught = 0, secs = 0, n = 0; for (const w of ws.slice(1, 6)) { const S = new Session(f, ['a'], { side: u.side, lineup: u.lineup }, 0), me = S.surfer('a'), [sx, sz] = S.spot(0), x = sx + S.peakOffset(w) + u.side * off * f.scale; S.tick = Math.round((f.passage(w, x, sz) - 6.5 * c) / DT); me.board.reset({ x, worldZ: sz, angle: S.waitAngle, speed: 0 }, f, S.tick); n++; let up = 0;
+      for (let k = 0; k < 180 * 14 * c + 1200; k++) { const it = noIntent(), on = me.phase === 'riding'; if (!on && !up && me.eta < 5.4 * c) it.go = true; if (on) { up += DT; it.sy = up < 1.2 ? 1 : 0; } S.step({ a: it }); if (up && !on || up > 5) break; } if (up) caught++; secs += up; } line.push(`${off}: ${caught}/${n} ${(secs / n).toFixed(1)}s`); }
+  console.log(`${id.padEnd(8)} x${size}  ${line.join(' | ')}`); }

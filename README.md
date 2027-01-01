@@ -28,6 +28,9 @@ npm test         # simulation and career tests
 | Watch your last wave again (free surf) | R between waves | Pause menu (best wave) | Pause menu (best wave) |
 | Pause | Esc or P | Start | Pause |
 
+A ring of light on the water shows where to wait for the next wave: it closes in as the wave comes and turns gold when it is
+time to paddle (Settings, Take-off marker). The jet ski takes you back out round the breaking waves, through the channel.
+
 Point the stick where you want to go. Drop down the face for speed, turn off the bottom, and drive up into the
 lip to launch. Every turn is yours: nothing steers or pushes the board unless a key is held.
 Hold W to paddle and, on the wave, to lean forward for speed. Steer up the face and press Space near the top to

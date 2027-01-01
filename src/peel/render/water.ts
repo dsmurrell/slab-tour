@@ -60,7 +60,7 @@ export interface RenderOptions {
    * lights. Drawn with the same camera in the opaque, depth and main passes, and
    * into the shadow map. `background` and `fog` of this scene are ignored.
    */
-  solids?: THREE.Scene;
+  solids?: THREE.Scene; /** Marks drawn over the water and solids in the main picture only: no shadow, no reflection, no depth. */ overlay?: THREE.Scene;
   /** Board wake: up to 40 points [x, y, z, time], newest first, for the foam trail. */
   wake?: readonly (readonly [number, number, number, number])[];
   /** Soft contact shade under a board. */
@@ -420,7 +420,7 @@ export class PeelWater {
       G.uOpticsPass.value = 1; G.uReflectColor.value = rt.behind.texture; G.uReflectDepth.value = rt.behind.depthTexture!;
       r.setRenderTarget(rt.main); r.clear(true, true, false);
       r.render(this.waterScene, camera);
-      if (solids) r.render(solids, camera);
+      if (solids) r.render(solids, camera); if (opts.overlay?.visible) r.render(opts.overlay, camera);
       // Spray is softly depth-faded against the resolved water / solids pre-pass.
       G.uReflectDepth.value = rt.water.depthTexture!;
       r.render(this.effectsScene, camera);
