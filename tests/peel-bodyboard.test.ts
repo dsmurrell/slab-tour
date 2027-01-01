@@ -247,3 +247,13 @@ describe('getting back up to the lip', () => {
     expect(top).toBeGreaterThan(0); expect(top - 2).toBeLessThan(3); expect(moves).toContain('rollo');
   });
 });
+
+describe('which way a roll goes', () => {
+  // In the air, a quarter of the way round, the deck faces the beach (+z) whichever way the wave breaks and whichever way the board points along it.
+  for (const side of [1, -1] as const) for (const back of [false, true]) it(`over toward the beach: wave ${side > 0 ? 'left' : 'right'}, board ${back ? 'back at the curl' : 'down the line'}`, () => {
+    const b = new Bodyboard(), pilot = new Pilot(), w = aWave(), t = Math.round((field.passage(w, 40, 0) + 20 * C) / H);
+    b.reset({ x: 40, worldZ: 0, angle: side * (back ? -80 : 80), speed: 0 }, field, t); b.p[1] += 6; b.v = [0, 3, 0];
+    let deck: number | null = null; for (let i = 0; i < 200 && deck === null; i++) { const it = noIntent(); it.roll = i > 40 && i < 60; b.step(H, pilot.input(b, it, side), field, t + i); if (b.ride.airborne && Math.abs(b.ride.airRotation.roll) > 1.5) deck = qrot(b.q, [0, 1, 0])[2]; }
+    expect(deck).not.toBeNull(); expect(deck!).toBeGreaterThan(0.5);
+  });
+});

@@ -42,7 +42,7 @@ export const headingDeg = (b: Bodyboard) => { const F = qrot(b.q, [1, 0, 0]); re
 
 export type PilotMode = 'wait' | 'line' | 'climb' | 'snap' | 'cut' | 'back' | 'spin' | 'air';
 type B4 = [boolean, boolean, boolean, boolean]; type N3 = [number, number, number];
-export interface PilotSnapshot { mode: PilotMode; clock: number; lean: number; popArmed: boolean; popSent: number; target: N3; spinTo: number; prev: B4; wasAir: boolean; buffer: N3; faceWas: number; faceRate: number; armed: number; sincePop?: number; heldInto?: number; queue?: N3 }
+export interface PilotSnapshot { mode: PilotMode; clock: number; lean: number; popArmed: boolean; popSent: number; target: N3; spinTo: number; prev: B4; wasAir: boolean; buffer: N3; faceWas: number; faceRate: number; armed: number; sincePop?: number; heldInto?: number; over?: 1 | -1; queue?: N3 }
 
 export class Pilot {
   /** 0 = the player's own hands, 1 = a computer rider's. */ level: 0 | 1 = 0; tune: AssistTuning = { ...ASSIST };
@@ -53,16 +53,16 @@ export class Pilot {
   /** Rotation asked for in this air about [roll, yaw, pitch], rad. */ private target: N3 = [0, 0, 0];
   private spinTo = 0; private prev: B4 = [false, false, false, false]; private wasAir = false;
   /** Seconds since a trick button was pressed [spin, roll, flip]: a press on the way up counts at take-off. */ private buffer: N3 = [9, 9, 9];
-  private faceWas = NaN; private faceRate = 0; private armed = 0; /** Seconds since the last spring off the lip. */ private sincePop = 9; /** Seconds the stick has been held toward the wave. */ private heldInto = 0; /** Presses made on the face for the launch to come [spin, roll, flip]. */ private queue: N3 = [0, 0, 0];
+  private faceWas = NaN; private faceRate = 0; private armed = 0; /** Seconds since the last spring off the lip. */ private sincePop = 9; /** Seconds the stick has been held toward the wave. */ private heldInto = 0; /** Which way a roll goes in this air, so that it turns over toward the beach with the lip. */ private over: 1 | -1 = 1; /** Presses made on the face for the launch to come [spin, roll, flip]. */ private queue: N3 = [0, 0, 0];
 
-  reset(): void { this.mode = 'wait'; this.clock = 0; this.lean = 0; this.popArmed = false; this.popSent = 0; this.armed = 0; this.target = [0, 0, 0]; this.spinTo = 0; this.prev = [false, false, false, false]; this.wasAir = false; this.buffer = [9, 9, 9]; this.faceWas = NaN; this.faceRate = 0; this.sincePop = 9; this.heldInto = 0; this.queue = [0, 0, 0]; }
-  snapshot(): PilotSnapshot { return { mode: this.mode, clock: this.clock, lean: this.lean, popArmed: this.popArmed, popSent: this.popSent, armed: this.armed, target: [...this.target], spinTo: this.spinTo, prev: [...this.prev], wasAir: this.wasAir, buffer: [...this.buffer], faceWas: this.faceWas, faceRate: this.faceRate, sincePop: this.sincePop, heldInto: this.heldInto, queue: [...this.queue] }; }
-  restore(s: PilotSnapshot): void { this.mode = s.mode; this.clock = s.clock; this.lean = s.lean; this.popArmed = s.popArmed; this.popSent = s.popSent; this.armed = s.armed ?? 0; this.target = [...s.target]; this.spinTo = s.spinTo; this.prev = [...s.prev]; this.wasAir = s.wasAir; this.buffer = [...s.buffer]; this.faceWas = s.faceWas; this.faceRate = s.faceRate; this.sincePop = s.sincePop ?? 9; this.heldInto = s.heldInto ?? 0; this.queue = s.queue ? [...s.queue] : [0, 0, 0]; }
+  reset(): void { this.mode = 'wait'; this.clock = 0; this.lean = 0; this.popArmed = false; this.popSent = 0; this.armed = 0; this.target = [0, 0, 0]; this.spinTo = 0; this.prev = [false, false, false, false]; this.wasAir = false; this.buffer = [9, 9, 9]; this.faceWas = NaN; this.faceRate = 0; this.sincePop = 9; this.heldInto = 0; this.over = 1; this.queue = [0, 0, 0]; }
+  snapshot(): PilotSnapshot { return { mode: this.mode, clock: this.clock, lean: this.lean, popArmed: this.popArmed, popSent: this.popSent, armed: this.armed, target: [...this.target], spinTo: this.spinTo, prev: [...this.prev], wasAir: this.wasAir, buffer: [...this.buffer], faceWas: this.faceWas, faceRate: this.faceRate, sincePop: this.sincePop, heldInto: this.heldInto, over: this.over, queue: [...this.queue] }; }
+  restore(s: PilotSnapshot): void { this.mode = s.mode; this.clock = s.clock; this.lean = s.lean; this.popArmed = s.popArmed; this.popSent = s.popSent; this.armed = s.armed ?? 0; this.target = [...s.target]; this.spinTo = s.spinTo; this.prev = [...s.prev]; this.wasAir = s.wasAir; this.buffer = [...s.buffer]; this.faceWas = s.faceWas; this.faceRate = s.faceRate; this.sincePop = s.sincePop ?? 9; this.heldInto = s.heldInto ?? 0; this.over = s.over ?? 1; this.queue = s.queue ? [...s.queue] : [0, 0, 0]; }
   private can(m: MoveId): boolean { return !this.moves || this.moves.has(m); }
   /** Add what a button press asks for to this air's rotation. */
   private ask(which: 0 | 1 | 2, side: number, toCurl: boolean): void {
     const g = this.target, rolls = Math.round(Math.abs(g[0]) / TAU), spins = Math.round(Math.abs(g[1]) / TAU);
-    if (which === 1) { if (rolls === 0 ? this.can('rollo') : rolls === 1 && this.can('drollo')) g[0] += side * TAU; }
+    if (which === 1) { if (rolls === 0 ? this.can('rollo') : rolls === 1 && this.can('drollo')) g[0] += this.over * TAU; }
     else if (which === 2) { if (g[2] === 0 && this.can('backflip')) g[2] += TAU; }
     else if (spins === 0) { if (rolls > 0 ? this.can('ars') : this.can(toCurl ? 'airrev' : 'airfwd')) g[1] += (toCurl ? side : -side) * TAU; }
     else if (spins === 1 && this.can('air720')) g[1] += Math.sign(g[1]) * TAU;
@@ -97,13 +97,15 @@ export class Pilot {
     if (air) {
       if (!this.wasAir) {
         this.mode = 'air'; this.target = [0, 0, 0]; this.wasAir = true;
+        // The roll follows the board, not the wave: launched facing back at the curl, over toward the beach is the other way round.
+        this.over = qrot(b.q, [1, 0, 0])[0] * side < -0.3 ? (-side as 1 | -1) : side;
         // Presses on the way up count as presses at take-off: roll first, so Roll then Spin is an ARS.
         for (const i of [1, 0, 2] as const) for (let n = Math.min(2, Math.max(this.queue[i], this.buffer[i] < 0.5 ? 1 : 0)); n > 0; n--) this.ask(i, side, toCurl);
         this.buffer = [9, 9, 9]; this.queue = [0, 0, 0];
       } else { if (edge[1]) this.ask(1, side, toCurl); if (edge[0]) this.ask(0, side, toCurl); if (edge[2]) this.ask(2, side, toCurl); }
       const rot = r.airRotation, want: N3 = [this.target[0], this.target[1], this.target[2]];
       // Invert: hold stall to lay the board over past vertical, let go to bring it back.
-      if (it.stall && this.target[0] === 0 && this.can('invert')) want[0] = side * T.invert;
+      if (it.stall && this.target[0] === 0 && this.can('invert')) want[0] = this.over * T.invert;
       out.stall = 0;
       // Doubles and two-axis moves are done tucked: faster.
       const big = Math.abs(want[0]) + Math.abs(want[1]) + Math.abs(want[2]) > TAU + 1 ? 1.6 : 1;

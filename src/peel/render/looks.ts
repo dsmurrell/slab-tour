@@ -27,6 +27,7 @@ export const LOOKS = {
   tropic: { label: 'Tropical noon · high sun / turquoise', sun: [-.38, .74, -.42], sunColor: [1.30, 1.22, 1.08], horizon: [.58, .74, .88], zenith: [.022, .12, .40], water: [.004, .105, .135], cloud: .62, bloom: .10, exposure: 1.0 },
   atlantic: { label: 'Atlantic clear · hard light / navy water', sun: [.50, .52, -.55], sunColor: [1.28, 1.20, 1.10], horizon: [.50, .64, .82], zenith: [.020, .095, .33], water: [.003, .062, .125], cloud: .55, bloom: .09, exposure: 1.04 },
   hawaii: { label: 'North Shore · afternoon trade-wind sky', sun: [-.60, .50, -.30], sunColor: [1.36, 1.22, 1.00], horizon: [.60, .73, .86], zenith: [.026, .125, .39], water: [.004, .098, .150], cloud: .84, bloom: .11, exposure: 1.03 },
+  lagoon: { label: 'Early lagoon · low sun behind the wave / turquoise', sun: [-.46, .25, -.85], sunColor: [1.72, 1.36, .96], horizon: [.70, .77, .82], zenith: [.024, .145, .40], water: [.003, .108, .118], cloud: .66, bloom: .15, exposure: 1.02 },
 } as const satisfies Record<string, Look>;
 
 export type LookName = keyof typeof LOOKS;

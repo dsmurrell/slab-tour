@@ -6,7 +6,8 @@ import { PeelWater, type LookName, type Quality } from '../peel/render/water';
 import type { Session, Surfer } from '../peel/session';
 import { qrot } from '../peel/vec';
 
-export type CamMode = 'chase' | 'beach' | 'high';
+/** chase: close behind the rider. side: from the water off the shoulder, looking back at the rider and the breaking wave (close behind when not riding). */ export type CamMode = 'chase' | 'side' | 'beach' | 'high';
+/** A drop of spray thrown up by a rider. */ interface Drop { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; r: number }
 interface Rig { model: RiderModel; ski: THREE.Group; wake: [number, number, number, number][]; wakeT: number; tuck: number; stroke: number; stall: number; drag: number; dive: number; lean: number; float: number }
 const V = () => new THREE.Vector3();
 
@@ -38,10 +39,11 @@ export class SurfView {
   readonly water: PeelWater; readonly camera = new THREE.PerspectiveCamera(58, 1, 0.05, 3800); readonly solids = new THREE.Scene(); mode: CamMode = 'chase'; /** 0 close behind the rider .. 1 pulled back to watch the sets. */ private zoom = 0; /** 0 outside .. 1 the camera is in the tube with the rider. */ private tube = 0; private lat = 0; /** Whose eyes. */ focusId: string;
   private sun = new THREE.DirectionalLight(); private hemi = new THREE.HemisphereLight(); private rigs = new Map<string, Rig>(); private cp = V(); private ct = V(); private dir = V().set(0, 0, 1); private first = true; private want = V(); private look = V(); shake = 0;
   constructor(readonly eng: Engine, readonly session: Session, opts: { look?: LookName; quality?: Quality; riders?: Record<string, RiderLook> } = {}) {
-    this.water = new PeelWater(eng, session.field, { look: opts.look ?? 'coastal', quality: opts.quality ?? 1 }); this.solids.add(this.sun, this.sun.target, this.hemi); this.focusId = session.surfers[0].id;
+    this.water = new PeelWater(eng, session.field, { look: opts.look ?? 'coastal', quality: opts.quality ?? 1, clarity: ['lagoon', 'golden', 'atlantic', 'sunrise'].includes(opts.look ?? '') ? 1.9 : 1.15 /* reef breaks are clear and shallow: the bottom shows */ }); this.solids.add(this.sun, this.sun.target, this.hemi); this.focusId = session.surfers[0].id;
     this.solids.add(beach(session));
     for (const s of session.surfers) { const model = new RiderModel(opts.riders?.[s.id] ?? DEFAULT_LOOK), ski = skiModel(); ski.visible = false; model.setSide(session.opt.side); this.solids.add(model.root, ski); this.rigs.set(s.id, { model, ski, wake: [], wakeT: 0, tuck: 0, stroke: 0, stall: 0, drag: 0, dive: 0, lean: 0, float: 0 }); }
   }
+  /** Jump the camera to its place on the next frame, and drop the spray and wake of where it was. */ cut() { this.first = true; this.drops = []; this.flew.clear(); this.tube = this.mouth = 0; for (const r of this.rigs.values()) { r.wake = []; r.wakeT = 0; } }
   setLook(l: LookName) { this.water.setLook(l); } setQuality(q: Quality) { this.water.setQuality(q); }
   private placeRider(s: Surfer, rig: Rig, t: number, dt: number) {
     const b = s.board, P = b.p, N = qrot(b.q, [0, 1, 0]), m = rig.model, r = b.ride;
@@ -56,30 +58,49 @@ export class SurfView {
     // foam trail: a point every few centimetres of travel while the hull is in the water and moving
     if (s.id === this.focusId) { const sp = Math.hypot(b.v[0], b.v[2]); rig.wakeT += dt; if (b.wet > 0.2 && sp > 1.6 && rig.wakeT > 0.05) { rig.wakeT = 0; rig.wake.unshift([P[0], P[1], P[2], t]); if (rig.wake.length > 40) rig.wake.pop(); } while (rig.wake.length && t - rig.wake[rig.wake.length - 1][3] > 4) rig.wake.pop(); }
   }
+  private drops: Drop[] = []; private dropBuf = new Float32Array(1024 * 5); private flew = new Map<string, boolean>(); private carve = 0; /** 0 .. 1 the side camera is looking into the tube. */ private mouth = 0;
+  /** Throw `n` drops from a rider's board: outward (ox, oz), up, with the board's own speed carried along. */
+  private burst(s: Surfer, n: number, up: number, out: number, ox: number, oz: number, size = 1) {
+    const b = s.board, R = Math.random; for (let i = 0; i < n && this.drops.length < 1000; i++) { const k = 0.35 + R() * 0.9, a = (R() - 0.5) * 1.5, c = Math.cos(a), d = Math.sin(a), big = R() < 0.15;
+      this.drops.push({ x: b.p[0] + (R() - 0.5) * 0.7, y: b.p[1] + 0.05 + R() * 0.12, z: b.p[2] + (R() - 0.5) * 0.7, vx: b.v[0] * 0.5 + (ox * c - oz * d) * out * k, vy: Math.max(0, b.v[1]) * 0.4 + up * k * (0.5 + R() * 0.7), vz: b.v[2] * 0.75 + (ox * d + oz * c) * out * k, age: 0, life: 0.45 + R() * 0.65, r: (big ? 0.16 + R() * 0.24 : 0.006 + R() * R() * 0.022) * size }); }
+  }
+  /** Spray thrown by the riders: a fan off the rail in a hard turn, a burst off the lip and on landing. Drawing only; the physics never sees it. */
+  private spray(dt: number): Float32Array {
+    const L = this.session.L, sz = 0.8 + 0.4 * L;
+    for (const s of this.session.surfers) { const b = s.board, r = b.ride, was = this.flew.get(s.id) ?? false, now = r.airborne; this.flew.set(s.id, now); if (dt <= 0 || s.phase === 'ski') continue; const F = qrot(b.q, [1, 0, 0]), Rt = qrot(b.q, [0, 0, 1]), sp = Math.hypot(b.v[0], b.v[2]);
+      if (now && !was && b.v[1] > 1.2 && sp > 3) this.burst(s, 170, 3.4, 1.6, -F[0], -F[2], sz); else if (!now && was && b.v[1] < -0.5) this.burst(s, 210, 2.6, 2.6, -F[0], -F[2], sz);
+      const lean = Math.abs(b.controls.lean); if (r.riding && !now && b.wet > 0.15 && sp > 4 && lean > 0.45) { this.carve += dt * 620 * (lean - 0.35) * Math.min(1.5, sp / 8); const n = Math.floor(this.carve); this.carve -= n; const o = -Math.sign(b.controls.lean); this.burst(s, Math.min(n, 30), 1.6 + sp * 0.16, 1.2 + sp * 0.2, Rt[0] * o * 0.8 - F[0] * 0.5, Rt[2] * o * 0.8 - F[2] * 0.5, sz * 0.9); } }
+    let n = 0; const B = this.dropBuf; this.drops = this.drops.filter(d => (d.age += dt) < d.life);
+    for (const d of this.drops) { const drag = Math.exp(-dt * 0.9); d.vx *= drag; d.vz *= drag; d.vy -= 9.81 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; if (n >= 1024) break; const k = d.age / d.life, puff = d.r > 0.09; B[n * 5] = d.x; B[n * 5 + 1] = d.y; B[n * 5 + 2] = d.z; B[n * 5 + 3] = (puff ? 0.2 : 0.9) * Math.min(1, k * 8) * (1 - k * k); B[n * 5 + 4] = d.r * (1 + k * (puff ? 2.2 : 0.3)); n++; }
+    return B.subarray(0, n * 5);
+  }
   /** Draw the frame for session time now. `dt` is wall seconds since the last frame (for smoothing only). */
   render(dt: number) {
     const S = this.session, t = S.t, eng = this.eng, Lt = this.water.lighting, me = S.surfer(this.focusId), b = me.board, P = b.p, L = S.L;
     for (const s of S.surfers) this.placeRider(s, this.rigs.get(s.id)!, t, dt);
     this.sun.color.setRGB(...Lt.sunColor); this.sun.intensity = Lt.sunIntensity; this.sun.position.set(P[0] + Lt.sunDir[0] * 50, P[1] + Lt.sunDir[1] * 50, P[2] + Lt.sunDir[2] * 50); this.sun.target.position.set(P[0], P[1], P[2]); this.hemi.color.setRGB(...Lt.ambientSky); this.hemi.groundColor.setRGB(...Lt.ambientGround); this.hemi.intensity = Lt.ambientIntensity;
     // Camera. Follow the direction of travel (the nose when slow), smoothed, and sit behind, above and to the beach side so the wave never comes between the lens and the rider.
-    const F = qrot(b.q, [1, 0, 0]), sp = Math.hypot(b.v[0], b.v[2]), k = Math.min(1, sp / 3), dx = b.v[0] / (sp || 1) * k + F[0] * (1 - k), dz = b.v[2] / (sp || 1) * k + F[2] * (1 - k), dl = Math.hypot(dx, dz) || 1, riding = me.phase === 'riding', r = b.ride;
+    const F = qrot(b.q, [1, 0, 0]), sp = Math.hypot(b.v[0], b.v[2]), k = Math.min(1, sp / 3), dx = b.v[0] / (sp || 1) * k + F[0] * (1 - k), dz = b.v[2] / (sp || 1) * k + F[2] * (1 - k), dl = Math.hypot(dx, dz) || 1, riding = me.phase === 'riding', r = b.ride, side = this.mode === 'side' && riding, chase = this.mode === 'chase' || this.mode === 'side' && !riding;
     // Waiting in the line-up the camera looks out to sea whatever way the rider is turned, so the sets can be seen coming and the wave stays in view through the take-off.
     // It pulls back and up while the next wave is far off, and comes in close as it arrives.
-    const cw = Math.sqrt(L), waiting = this.mode === 'chase' && me.phase === 'lineup' && !r.riding && b.status === 'active', zoomTo = waiting ? Math.max(0, Math.min(1, (me.eta - 5 * cw) / (9 * cw))) : 0; this.zoom += (zoomTo - this.zoom) * (1 - Math.exp(-dt * 2.2));
+    const cw = Math.sqrt(L), waiting = chase && me.phase === 'lineup' && !r.riding && b.status === 'active', zoomTo = waiting ? Math.max(0, Math.min(1, (me.eta - 5 * cw) / (9 * cw))) : 0; this.zoom += (zoomTo - this.zoom) * (1 - Math.exp(-dt * 2.2));
     if (waiting) this.look.set(0, 0, -1); else this.look.set(dx / dl, 0, dz / dl);
     if (this.first) this.dir.copy(this.look); else { const a0 = Math.atan2(this.dir.x, this.dir.z), a1 = Math.atan2(this.look.x, this.look.z); let d = a1 - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; const a = a0 + d * (1 - Math.exp(-dt * (riding ? 2.2 : 1.6))); this.dir.set(Math.sin(a), 0, Math.cos(a)); }
     const sc = 0.75 + 0.55 * L, want = this.want;
-    if (this.mode === 'chase') { // Riding, the lens stays about a board length off the water and close behind whatever the size of the wave, so a big wave stands over the rider and is not shrunk to fit the frame.
+    if (chase) { // Riding, the lens stays about a board length off the water and close behind whatever the size of the wave, so a big wave stands over the rider and is not shrunk to fit the frame.
       // On a wave the camera sits behind the rider along the line of the wave and a little to the beach side, so the rider is close and the face they are riding stands beside them in the frame.
       // `lat` is how much of the travel is along the wave: heading straight in, it is an ordinary view from behind.
       const z = this.zoom, near = 0.85 + 0.12 * L, lat = riding ? Math.max(-1, Math.min(1, this.dir.x * 1.5)) : 0, al = Math.abs(lat); this.lat = lat;
       if (riding) want.set(P[0] - lat * 4.6 * near - this.dir.x * (1 - al) * 4.2 * near, P[1] + 1.15 * near, P[2] - this.dir.z * (1 - al) * 4.2 * near + al * 1.9 * near);
       else want.set(P[0] - this.dir.x * (4.4 + 4.5 * z) * sc, P[1] + (1.5 + 1.5 * z) * sc, P[2] - this.dir.z * (4.4 + 4.5 * z) * sc); }
+    else if (side) { // Off the shoulder and toward the beach, looking back along the wave: the face, the rider and the white water behind them in one picture.
+      // With the rider in the barrel it swings round toward the mouth of the tube, to look in past the lip.
+      const run = this.session.opt.side, d = 0.7 + 0.5 * L; this.mouth += ((r.inBarrel || r.curl > 0.3 ? 1 : 0) - this.mouth) * (1 - Math.exp(-dt * 2.5)); const m = this.mouth; want.set(P[0] + run * (5.2 + 2.8 * m) * d, Math.max(P[1] * 0.45, 0) + 1.1 - 0.3 * m + (0.7 - 0.35 * m) * L, P[2] + (6.4 - 4.6 * m) * d); this.lat = 0; }
     else if (this.mode === 'beach') want.set(P[0] + S.opt.side * 5 * sc, 1.5 * sc, P[2] + 10 * sc); else want.set(P[0] - this.dir.x * 9, P[1] + 9 * sc, P[2] - this.dir.z * 9 + 5);
     // In the barrel the camera comes in under the lip: low, right behind the rider on the wave's own line, looking out through the tube at the exit.
-    const air = (x: number, y: number, z: number) => S.field.waterProbe([x, y, z], t).distance, run = Math.sign(b.v[0]) || S.opt.side; let inTube = this.mode === 'chase' && riding && r.inBarrel && b.status === 'active';
+    const air = (x: number, y: number, z: number) => S.field.waterProbe([x, y, z], t).distance, run = Math.sign(b.v[0]) || S.opt.side; let inTube = chase && riding && r.inBarrel && b.status === 'active';
     // Riding in the open, the water must not come between the lens and the rider. Under a pitching lip the place behind the rider is often inside the wave, so the lens moves toward the beach and in closer until it has a clear line.
-    if (this.mode === 'chase' && riding && !inTube) { const wx = want.x, wy = want.y, wz = want.z; for (let k = 0; k < 6; k++) { const cx = wx + (P[0] - wx) * k * 0.1, cz = wz + k * 1.1 * (0.7 + 0.3 * L), cy = wy + k * 0.12; let clear = air(cx, cy, cz) > 0.25; for (const u of [0.3, 0.55, 0.8]) clear = clear && air(cx + (P[0] - cx) * u, cy + (P[1] + 0.35 - cy) * u, cz + (P[2] - cz) * u) > 0.05; if (clear || k === 5) { want.set(cx, cy, cz); break; } } }
+    if (chase && riding && !inTube) { const wx = want.x, wy = want.y, wz = want.z; for (let k = 0; k < 6; k++) { const cx = wx + (P[0] - wx) * k * 0.1, cz = wz + k * 1.1 * (0.7 + 0.3 * L), cy = wy + k * 0.12; let clear = air(cx, cy, cz) > 0.25; for (const u of [0.3, 0.55, 0.8]) clear = clear && air(cx + (P[0] - cx) * u, cy + (P[1] + 0.35 - cy) * u, cz + (P[2] - cz) * u) > 0.05; if (clear || k === 5) { want.set(cx, cy, cz); break; } } }
     let bx = P[0], by = P[1] + 0.3, bz = P[2], room = false;
     if (inTube || this.tube > 0.01) {
       // walk back along the tube from the rider's head for as long as there is air around the lens, so it never ends up inside the water
@@ -96,11 +117,12 @@ export class SurfView {
       const hx = P[0] - run * 0.9, hy = P[1] + 0.75, hz = P[2] + 0.45; let ok = false;
       for (let k = 0; k < 8 && !ok; k++) { ok = air(this.cp.x, this.cp.y, this.cp.z) > 0.28; if (!ok) { this.cp.x += (hx - this.cp.x) * 0.3; this.cp.y += (hy - this.cp.y) * 0.3; this.cp.z += (hz - this.cp.z) * 0.3; } }
       if (!ok) this.cp.y += Math.min(0.5, Math.max(0, 0.3 - air(this.cp.x, this.cp.y, this.cp.z))); }
-    const ahead = this.mode === 'chase' ? 1.6 + 7 * this.zoom : 0, la = Math.abs(this.lat); this.ct.set(P[0] + this.dir.x * ahead * (1 - la) + this.lat * 3.4, P[1] + 0.35, P[2] + this.dir.z * ahead * (1 - la) - 0.7 * la); if (tb > 0.01) { this.ct.x += (P[0] + run * 4 - this.ct.x) * tb; this.ct.y += (P[1] + 0.25 - this.ct.y) * tb; this.ct.z += (P[2] + 0.6 - this.ct.z) * tb; }
+    const ahead = chase ? 1.6 + 7 * this.zoom : 0, la = Math.abs(this.lat); this.ct.set(P[0] + this.dir.x * ahead * (1 - la) + this.lat * 3.4, P[1] + 0.35, P[2] + this.dir.z * ahead * (1 - la) - 0.7 * la); if (tb > 0.01) { this.ct.x += (P[0] + run * 4 - this.ct.x) * tb; this.ct.y += (P[1] + 0.25 - this.ct.y) * tb; this.ct.z += (P[2] + 0.6 - this.ct.z) * tb; }
+    if (side) { const run = this.session.opt.side, d = 0.7 + 0.5 * L; this.ct.set(P[0] - run * 1.9 * d, Math.max(P[1], 0) * 0.6 + 0.55 + 0.75 * L, P[2]); }
     const cam = this.camera; cam.position.copy(this.cp); if (this.shake > 0) { cam.position.x += (Math.random() - 0.5) * this.shake; cam.position.y += (Math.random() - 0.5) * this.shake; this.shake = Math.max(0, this.shake - dt * 1.5); }
     cam.up.set(0, 1, 0); cam.lookAt(this.ct); cam.aspect = eng.w / eng.h; cam.fov = eng.w < eng.h ? 74 : 58; cam.updateProjectionMatrix();
     const R = qrot(b.q, [0, 0, 1]), rig = this.rigs.get(me.id)!;
-    this.water.render(t, cam, { focus: [P[0], P[1], P[2]], solids: this.solids, wake: rig.wake, board: me.phase === 'ski' ? undefined : { position: [P[0], P[1], P[2]], forward: F, right: R, length: 1.06, width: 0.55 } });
+    this.water.render(t, cam, { focus: [P[0], P[1], P[2]], solids: this.solids, droplets: this.spray(dt), wake: rig.wake, board: me.phase === 'ski' ? undefined : { position: [P[0], P[1], P[2]], forward: F, right: R, length: 1.06, width: 0.55 } });
   }
   resize() { this.water.resize(); }
   dispose() { for (const r of this.rigs.values()) r.model.dispose(); this.water.dispose(); }

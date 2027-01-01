@@ -209,7 +209,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
     wait: [11, 9, 14], rideLength: 120,
   }),
   chopes: spot({
-    name: "Teahupo'o", kind: 'slab', face: 3.4, look: 'coastal', L: .43,
+    name: "Teahupo'o", kind: 'slab', face: 3.4, look: 'lagoon', L: .43,
     notes: 'The heaviest barrel: very thick lip, the trough drops below sea level, and the swell appears out of deep water in a few seconds. Slow peel, so the rider can sit deep; it ends in the channel.',
     plan: { peak: -44, ride: [[72, 1.18], [30, 1.6], [40, INF]], back: [[40, INF]] },
     peakWidth: 26, fadeWidth: 78, period: 12, lull: 18, first: 12, wander: 3,
@@ -221,7 +221,7 @@ export const PEEL_SPOTS: Record<SpotId, PeelSpot> = {
     wait: [6, 10, 12], rideLength: 102,
   }),
   pipe: spot({
-    name: 'Pipeline', kind: 'reef', face: 3.7, look: 'hawaii', L: .57,
+    name: 'Pipeline', kind: 'reef', face: 3.7, look: 'golden', L: .57,
     notes: "PEEL's own wave at 0.6 scale with a defined peak: a long, round, makeable left. Backdoor, the right off the same peak, is fast and usually closes.",
     plan: { peak: -62, ride: [[150, 1.45], [40, INF]], back: [[30, 1.95], [40, INF]] },
     peakWidth: 30, fadeWidth: 150, period: 13, lull: 26, first: 13, wander: 5,

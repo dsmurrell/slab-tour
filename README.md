@@ -24,6 +24,8 @@ npm test         # simulation and career tests
 | Pop off the lip | Space | A | Pop |
 | Stall (invert in the air) | Shift | Triggers | Stall |
 | Kick out | Q or Backspace | | |
+| Camera (behind or side) | V | Right stick click | In Settings |
+| Watch your last wave again (free surf) | R between waves | Pause menu (best wave) | Pause menu (best wave) |
 | Pause | Esc or P | Start | Pause |
 
 Point the stick where you want to go. Drop down the face for speed, turn off the bottom, and drive up into the

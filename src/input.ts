@@ -1,11 +1,11 @@
 // Keyboard, gamepad and touch, folded into one ride Input plus a few one-shot actions.
 import type { Input } from './sim/ride';
-export type Action = 'pause' | 'kickout' | 'restart' | 'confirm' | 'back' | 'up' | 'down' | 'left' | 'right' | 'use';
-type Bind = 'up' | 'down' | 'left' | 'right' | 'spin' | 'roll' | 'flip' | 'pop' | 'stall' | 'kickout' | 'pause' | 'restart' | 'use';
+export type Action = 'pause' | 'kickout' | 'restart' | 'confirm' | 'back' | 'up' | 'down' | 'left' | 'right' | 'use' | 'camera';
+type Bind = 'up' | 'down' | 'left' | 'right' | 'spin' | 'roll' | 'flip' | 'pop' | 'stall' | 'kickout' | 'pause' | 'restart' | 'use' | 'camera';
 export const DEFAULT_KEYS: Record<Bind, string[]> = {
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   spin: ['KeyJ', 'KeyZ'], roll: ['KeyK', 'KeyX'], flip: ['KeyL', 'KeyC'], pop: ['Space'], stall: ['ShiftLeft', 'ShiftRight'],
-  kickout: ['KeyQ', 'Backspace'], pause: ['Escape', 'KeyP'], restart: ['KeyR'], use: ['KeyE'],
+  kickout: ['KeyQ', 'Backspace'], pause: ['Escape', 'KeyP'], restart: ['KeyR'], use: ['KeyE'], camera: ['KeyV'],
 };
 export const keyName = (c: string) => c.replace(/^Key/, '').replace(/^Arrow/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'Shift').replace('Escape', 'Esc').replace('Backspace', 'Bksp');
 export class Controls {
@@ -18,7 +18,7 @@ export class Controls {
       if (e.repeat) { if (this.isBound(e.code)) e.preventDefault(); return; } if (e.metaKey || e.ctrlKey || e.altKey) return; const tg = e.target as HTMLElement; if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return;
       this.down.add(e.code); this.lastDevice = 'keys'; const onBtn = document.activeElement?.tagName === 'BUTTON' && (e.code === 'Enter' || e.code === 'Space'); const enter = e.code === 'Enter' || e.code === 'Space'; if ((this.isBound(e.code) || enter) && !onBtn) e.preventDefault(); // or the press would also click whatever a new screen focuses
       const k = this.keys; if (k.pause.includes(e.code)) this.onAction('pause'); if (k.kickout.includes(e.code)) this.onAction('kickout'); if (k.restart.includes(e.code)) this.onAction('restart');
-      if (e.code === 'Enter' || e.code === 'Space') this.onAction('confirm'); if (e.code === 'Escape' || e.code === 'Backspace') this.onAction('back'); if (k.use.includes(e.code)) this.onAction('use');
+      if (e.code === 'Enter' || e.code === 'Space') this.onAction('confirm'); if (e.code === 'Escape' || e.code === 'Backspace') this.onAction('back'); if (k.use.includes(e.code)) this.onAction('use'); if (k.camera.includes(e.code)) this.onAction('camera');
       if (k.up.includes(e.code)) this.onAction('up'); if (k.down.includes(e.code)) this.onAction('down'); if (k.left.includes(e.code)) this.onAction('left'); if (k.right.includes(e.code)) this.onAction('right');
     });
     addEventListener('keyup', e => this.down.delete(e.code)); addEventListener('blur', () => this.down.clear());
@@ -29,9 +29,9 @@ export class Controls {
   poll() {
     const gp = (navigator.getGamepads?.() ?? []).find(g => g && g.connected && g.mapping === 'standard') ?? null; const p: Record<string, boolean> = {};
     if (gp) { const B = (i: number) => !!gp.buttons[i]?.pressed || (gp.buttons[i]?.value ?? 0) > 0.4; const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0, dz = 0.22; let sx = Math.abs(ax) > dz ? ax : 0, sy = Math.abs(ay) > dz ? -ay : 0; if (B(14)) sx = -1; if (B(15)) sx = 1; if (B(12)) sy = 1; if (B(13)) sy = -1; this.padAxes = [sx, sy];
-      p.pop = B(0); p.roll = B(1); p.spin = B(2); p.flip = B(3); p.stall = B(6) || B(7) || B(4) || B(5); p.pause = B(9); p.kickout = B(8); p.up = sy > 0.6; p.down = sy < -0.6; p.left = sx < -0.6; p.right = sx > 0.6;
+      p.pop = B(0); p.roll = B(1); p.spin = B(2); p.flip = B(3); p.stall = B(6) || B(7) || B(4) || B(5); p.pause = B(9); p.kickout = B(8); p.camera = B(11); p.up = sy > 0.6; p.down = sy < -0.6; p.left = sx < -0.6; p.right = sx > 0.6;
       if (Object.values(p).some(Boolean)) this.lastDevice = 'pad';
-      const fire = (k: string, a: Action) => { if (p[k] && !this.padPrev[k]) this.onAction(a); }; fire('pause', 'pause'); fire('kickout', 'kickout'); fire('pop', 'confirm'); fire('pop', 'use'); fire('roll', 'back'); fire('up', 'up'); fire('down', 'down'); fire('left', 'left'); fire('right', 'right'); fire('flip', 'restart');
+      const fire = (k: string, a: Action) => { if (p[k] && !this.padPrev[k]) this.onAction(a); }; fire('pause', 'pause'); fire('kickout', 'kickout'); fire('camera', 'camera'); fire('pop', 'confirm'); fire('pop', 'use'); fire('roll', 'back'); fire('up', 'up'); fire('down', 'down'); fire('left', 'left'); fire('right', 'right'); fire('flip', 'restart');
     } else this.padAxes = [0, 0];
     this.pad = p; this.padPrev = p;
   }

@@ -109,9 +109,10 @@ export function makeSpraySeeds(fraction = 1): THREE.BufferGeometry {
   const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const all: number[] = [];
   for (let i = 0; i < 7200; i++) all.push(rand(), rand(), rand(), i < 2000 ? 0 : i < 3800 ? 1 : 2);
+  for (let i = 0; i < 620; i++) all.push(rand(), rand(), rand(), 3); // not in PEEL: 620 puffs of mist
   if (fraction >= 1) return paramGeometry('aSeed', 4, all, null);
   const v: number[] = [];
-  for (const [from, to] of [[0, 2000], [2000, 3800], [3800, 7200]]) {
+  for (const [from, to] of [[0, 2000], [2000, 3800], [3800, 7200], [7200, 7820]]) {
     const keep = Math.round((to - from) * fraction);
     for (let i = from; i < from + keep; i++) v.push(all[i * 4], all[i * 4 + 1], all[i * 4 + 2], all[i * 4 + 3]);
   }

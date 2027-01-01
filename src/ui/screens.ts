@@ -118,13 +118,14 @@ export function controlsList(app: App): Kid {
   return h('div.ctls', h('div.ctl.head', h('b', 'Action'), h('span', 'Keyboard'), h('span', 'Gamepad'), h('p', 'What it does')),
     row('Steer', [h('kbd', 'W A S D'), h('kbd', 'Arrows')], 'Left stick', 'Every turn is yours: hold toward the wave to climb it, away to drop. Forward leans you into it for speed, and paddles when you are off a wave.'), row('Pop', K('pop'), 'A', 'Spring off the water. Steer up the face first and press near the top to launch off the lip.'), row('Spin', K('spin'), 'X', MOVES.spin.how.replace('Press Spin on the face.', 'Spin on the face, or in the air once you have learned it.')),
     row('Roll', K('roll'), 'B', 'Near the top of the face, launch and roll. In the air, roll. Once you have learned El Rollo.'), row('Flip', K('flip'), 'Y', 'Near the top of the face, launch and backflip. In the air, backflip. Once you have learned it.'), row('Stall', [...K('stall'), h('kbd', 'S'), h('kbd', '↓')], 'Triggers', 'Brake to let the barrel catch you: Shift drags your legs, pulling back also lifts the nose. Hold it in the white water to duck out of a wave. In the air Shift starts an Invert.'),
-    row('Kick out', K('kickout'), 'Back', 'End the ride and keep your points.'), row('Pause', K('pause'), 'Start', 'Stop the game and open the menu.'), h('p.fine', 'On a touch screen, drag on the left side to steer and use the buttons on the right.'));
+    row('Kick out', K('kickout'), 'Back', 'End the ride and keep your points.'), row('Camera', K('camera'), 'Right stick', 'Watch from behind the rider or from the side.'), row('Replay', K('restart'), '', 'In a free surf, between waves: watch your last wave again. The pause menu has your best one.'), row('Pause', K('pause'), 'Start', 'Stop the game and open the menu.'), h('p.fine', 'On a touch screen, drag on the left side to steer and use the buttons on the right.'));
 }
 export function controls(app: App, back: Back) { page(app, { name: 'controls', title: 'Controls', cash: false, back, body: () => controlsList(app) }); }
 export function settingsPanel(app: App): Kid {
   const s = app.settings, on = <K extends keyof typeof s>(k: K) => (v: (typeof s)[K]) => { s[k] = v; app.applySettings(); }, yes = [{ v: true, name: 'On' }, { v: false, name: 'Off' }];
   return h('div.fields', slider('v-master', 'Overall volume', s.master, on('master')), slider('v-sfx', 'Sound effects', s.sfx, v => { on('sfx')(v); app.sfx('select'); }), slider('v-music', 'Music', s.music, on('music')),
     choice('quality', 'Graphics', [{ v: 0 as 0 | 1 | 2, name: 'Low' }, { v: 1, name: 'Medium' }, { v: 2, name: 'High' }], s.quality, on('quality')), h('p.fine', 'Choose a lower setting if the game does not run smoothly.'),
+    choice('camera', 'Camera', [{ v: 'chase' as 'chase' | 'side', name: 'Behind' }, { v: 'side', name: 'Side' }], s.camera, on('camera')),
     choice('swell', 'Free surf swell', [{ v: 1 as 1 | 1.5 | 2, name: 'Usual' }, { v: 1.5, name: 'Big' }, { v: 2, name: 'Huge' }], s.swell, on('swell')), h('p.fine', 'Big is half as tall again as the usual day at each break; Huge is twice as tall. Contests in the career always run on the usual day.'),
     choice('paddle', 'Getting back out', [{ v: false, name: 'Jet ski' }, { v: true, name: 'Paddle' }], s.paddle, on('paddle')), h('p.fine', 'Paddle: make your own way back through the white water, duck-diving the waves, as in a real contest.'),
     choice('heat', 'Heat length', [{ v: 'quick' as 'quick' | 'club' | 'pro', name: '6 min' }, { v: 'club', name: '10 min' }, { v: 'pro', name: '20 min' }], s.heat, on('heat')),
@@ -137,5 +138,6 @@ export function pause(app: App) {
   const here = () => pause(app);
   app.show('pause', h('div.screen.scrim', h('div.card.stack.pause', h('h2', 'Paused'), btn('Resume', '.go', () => app.pause(false), { autofocus: true }),
     app.opts?.canRestart ? btn('New wave', '', () => { app.paused = false; app.show('', null); app.action('restart'); }) : null,
+    app.bestFilm ? btn('Watch your best wave', '', () => app.replay(app.bestFilm)) : null,
     btn('Controls', '.ghost', () => controls(app, here)), btn('Settings', '.ghost', () => settings(app, here)), btn('Leave the water', '.ghost', () => app.quitRide()), rideNote.text ? h('p.fine', rideNote.text) : null)));
 }

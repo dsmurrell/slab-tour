@@ -192,7 +192,7 @@ vec3 noiseGradient(vec3 p){
  return vec3(dx,dy,dz)*du;
 }
 vec3 rippleGradient(vec3 p,float time,float face){
- vec3 sum=vec3(0.);float frequency=.72,amplitude=.046;
+ vec3 sum=vec3(0.);float frequency=.72,amplitude=.036;
  float warp=fieldNoise(p.xz*.018+vec2(.23,.57));
  for(int i=0;i<11;i++){
   float fi=float(i),a=fi*2.39996323+.35*sin(fi*1.73);
@@ -201,10 +201,10 @@ vec3 rippleGradient(vec3 p,float time,float face){
   float bandWeight=1.-smoothstep(.8,3.0,fwidth(phase));
   // Two waves per band avoid a repetitive uniform sine pattern.
   float wave=(cos(phase)+.37*cos(phase*1.37+fi*4.7))*.73;
-  sum+=d*wave*amplitude*bandWeight;
+  sum+=d*wave*amplitude*bandWeight*(i>4?1.6:1.);
   frequency*=1.91;amplitude*=.84;
  }
- float scale=.70,amp=.25;
+ float scale=.70,amp=.085; // (PEEL: .25. The broad octaves read as marbling, not water.)
  const mat3 rot=mat3(.80,0.,-.60,0.,1.,0.,.60,0.,.80);
  vec3 np=rot*p;
  for(int j=0;j<6;j++){
@@ -261,6 +261,8 @@ void main(){
  vec3 grad=rippleGradient(flowPos,uTime,face)*uWaterTexture*uSurfaceDetail*1.15;
  float detailFade=1.-smoothstep(140.,1000.,dist);
  grad*=mix(.23,1.,detailFade);
+ // Clean, glassy face: the standing wave stretches the chop out of itself.
+ grad*=1.-.45*smoothstep(.10,.55,face)*(1.-co);
  vec3 N=normalize(B-(grad-B*dot(B,grad)));
  float nv=max(.015,dot(N,V));
  float hy=sat(vPos.y/max(.1,uHeight*uL));
@@ -328,6 +330,12 @@ void main(){
  vec3 inscatter=uSSSStrength*sigmaS*integral*uSunColor*(.24+.30*phase+scatteringDot)*opticalSheet*lightVisibility;
  // Weak broad in-water ambient scattering; thick water stays dark.
  inscatter+=uSSSStrength*vec3(.004,.019,.016)*(1.-trans)*(.25+.75*opticalSheet);
+ // Not in PEEL: daylight glowing through the upper, thinner part of the standing wave, strongest with the sun behind it, over a darker base.
+ float stand=smoothstep(.06,.42,face)*(1.-.85*co)*smoothstep(4.5,7.,q)*(1.-smoothstep(16.5,18.5,q));
+ float thin=smoothstep(.30,1.05,hy)*stand,behind=smoothstep(-.25,.75,dot(-uSun,V)*.6+.4*back);
+ vec3 glowHue=uWaterHue/max(.02,max(uWaterHue.g,uWaterHue.b));glowHue=mix(glowHue,vec3(.05,1.,.80),.45);
+ water*=1.-.30*stand*(1.-smoothstep(.05,.55,hy));
+ inscatter+=uSSSStrength*glowHue*uSunColor*thin*thin*(.05+.26*behind)*(.45+.55*lightVisibility);
  water+=inscatter;
  vec3 R=reflect(-V,N);
  vec3 env=min(skyColor(vec3(R.x,max(R.y,.008),R.z)),vec3(4.));
@@ -392,7 +400,9 @@ void main(){
  float rim=1.-smoothstep(.018,.13,bubbles.b);
  vec3 foamN=normalize(B+grad*.32);
  vec3 foamColor=mix(vec3(.34,.43,.49),vec3(.92,.98,1.02),.42+.58*max(dot(foamN,uSun),0.));
- foamColor*=.78+.16*ff.a+.16*rim;foamColor*=mix(vec3(1.),uSunColor,.18);
+ foamColor*=.80+.14*ff.a+.14*rim;
+ // Not in PEEL: tumbling lumps in the white water, lit from above, so that it is not one smooth sheet.
+ {vec2 lu=vec2(x*.21,vPos.z*.17-uTime*.30+vPos.y*.33);float l0=texture(uNoise,lu*.45).r,l1=texture(uNoise,lu*.45+vec2(.012,.030)).r,l2=texture(uNoise,lu*1.7+.31).r;foamColor*=clamp(1.16+(l0-l1)*2.6+(l2-.5)*.42,.74,1.42);}foamColor*=mix(vec3(1.),uSunColor,.18);
  foamColor*=.51+.49*visibility;
  color=mix(color,foamColor,foam);
  vec3 bp=vPos-uBoard;float bx=dot(bp,uBoardF),bz=dot(bp,uBoardR);
@@ -406,8 +416,10 @@ export const sprayVS = COMMON + /* glsl */`
 in vec4 aSeed;uniform float uPixelScale;out float vAlpha,vKind,vSeed;out vec3 vPos;
 void main(){
  float a=aSeed.x,b=aSeed.y,c=aSeed.z,kind=aSeed.w;
- float life=(kind>1.5?mix(.65,1.45,c):mix(.40,1.1,c))*uClock,age=mod(uTime+b*life,life),born=(uTime-age)/uClock;
+ bool mist=kind>2.5;
+ float life=(mist?mix(1.3,2.8,c):kind>1.5?mix(.65,1.45,c):mix(.40,1.1,c))*uClock,age=mod(uTime+b*life,life),born=(uTime-age)/uClock;
  float x=uSprayX/uL+mix(uSprayRange.x,uSprayRange.y,b);
+ if(mist)x=uSprayX/uL+uMirror*(a<.4?mix(-26.,10.,b):mix(-72.,6.,b));
  vec3 wi=curveRow(x,25).xyz;vec3 p,vel;float radius,valid;
  if(kind<.5){
   p=surfaceN(x,16.65+a*.85,born)*uL;vel=vec3(-.5+a,1.0+c*1.5,uSetSpeed*.65-uWind*(1.5+a*2.))*uClock;
@@ -415,16 +427,26 @@ void main(){
  }else if(kind<1.5){
   p=surfaceN(x,11.75+a*.9,born)*uL;vel=vec3(-.7+a*1.4,-1.8-c*2.3,uSetSpeed+1.4)*uClock;
   radius=mix(.014,.043,c);valid=smoothstep(.64,.96,wi.x)*(1.-wi.y)*wi.z;
+ }else if(mist&&a<.4){
+  // ...thrown up in a wall where the lip lands,
+  vec4 hit=curveRow(x,28);age=uTime-(hit.x+c*.25)*uClock;
+  p=vec3(x,hit.z+.1,hit.y+(fract(a*9.7)-.5)*1.4)*uL;vel=vec3((fract(a*5.3)-.5)*1.6,1.6+c*3.6,uSetSpeed*.75+fract(a*3.7)*1.2)*uClock;
+  radius=mix(.35,1.05,fract(a*7.31+c));valid=1.5*(1.-smoothstep(-.015,.025,hit.w))*step(0.,age)*(1.-step(life,age))*wi.z;
+ }else if(mist){
+  // ...and hanging over the broken water behind. (Not in PEEL.)
+  p=surfaceN(x,mix(7.5,17.,a),born)*uL;vel=vec3((a-.5)*.8,.7+c*1.9,uSetSpeed*(.80+.2*a)-uWind*.5)*uClock;
+  radius=mix(.45,1.35,fract(a*7.31+c));valid=smoothstep(.10,.75,wi.y)*smoothstep(.05,.5,wi.z);
  }else{
   vec4 hit=curveRow(x,28);age=uTime-(hit.x+a*.12)*uClock;
   p=vec3(x,hit.z+.04,hit.y+(a-.5)*.65)*uL;
   vel=vec3((a-.5)*4.,3.0+c*4.8,uSetSpeed*.4+1.5+a*2.4)*uClock;
   radius=mix(.05,.23,a);valid=(1.-smoothstep(-.015,.025,hit.w))*step(0.,age)*(1.-step(life,age))*wi.z;
  }
- age=max(0.,age);p+=vel*age+vec3(0.,-4.9*age*age,0.);
- vAlpha=max(0.,sin(PI*age/life))*valid*(kind>1.5?.58:.24)*uSpray*smoothstep(-.3*uL,.13*uL,p.y);
+ age=max(0.,age);p+=vel*age+vec3(0.,(mist?-.8:-4.9)*age*age,0.);
+ vAlpha=max(0.,sin(PI*age/life))*valid*(mist?.62:kind>1.5?.80:.42)*uSpray*smoothstep(-.3*uL,.13*uL,p.y);
  vKind=kind;vSeed=a;vPos=p;vec4 clip=uVP*vec4(p,1.);gl_Position=clip;
- gl_PointSize=clamp(radius*uClock*(1.+age/uClock*.5)*uPixelScale/max(.1,clip.w),1.,95.);
+ gl_PointSize=clamp(radius*uClock*(1.+age/uClock*.5)*uPixelScale/max(.1,clip.w),1.,mist?300.:95.);
+ if(mist)vAlpha*=smoothstep(1.2,3.5,clip.w);
 }`;
 
 /** Line 2551. */
@@ -433,10 +455,11 @@ in float vAlpha,vKind,vSeed;in vec3 vPos;out vec4 frag;
 void main(){
  vec2 p=gl_PointCoord*2.-1.;float r2=dot(p,p);if(r2>1.)discard;
  float grain=texture(uNoise,gl_PointCoord*.25+vec2(vSeed*.63,vSeed*.37)).a;
- float alpha=pow(1.-r2,vKind>1.5?1.2:1.7)*vAlpha*(.55+.60*grain);
+ float puff=vKind>2.5?texture(uNoise,gl_PointCoord*.11+vec2(vSeed*3.1,vSeed*5.7)).r:0.;
+ float alpha=pow(1.-r2,vKind>2.5?1.6:vKind>1.5?1.2:1.7)*vAlpha*(vKind>2.5?smoothstep(.18,.70,puff+.25*(1.-r2)):.55+.60*grain);
  float sceneDepth=texture(uReflectDepth,gl_FragCoord.xy/uResolution).r;
  float gap=eyeDepth(sceneDepth)-dot(vPos-uEye,uViewForward);
- alpha*=smoothstep(0.,vKind>1.5?.40:.10,gap);
+ alpha*=smoothstep(0.,vKind>2.5?1.3:vKind>1.5?.40:.10,gap);
  if(alpha<.003)discard;
  vec3 sn=normalize(vec3(p.x,p.y,sqrt(max(.001,1.-r2))));
  float forward=pow(max(dot(normalize(vPos-uEye),uSun),0.),7.);
@@ -448,7 +471,7 @@ void main(){
 /** Line 2595: CPU particles supplied by the game. aData = (alpha, radius). */
 export const dropletVS = /* glsl */`
 precision highp float;in vec3 aPosition;in vec2 aData;uniform mat4 uVP;uniform float uPixelScale;out float vAlpha,vKind,vSeed;out vec3 vPos;
-void main(){vPos=aPosition;vAlpha=aData.x;vKind=0.;vSeed=fract(aPosition.x*.17);vec4 clip=uVP*vec4(aPosition,1.);gl_Position=clip;gl_PointSize=clamp(aData.y*uPixelScale/max(.1,clip.w),1.,50.);}`;
+void main(){vPos=aPosition;vAlpha=aData.x;vKind=aData.y>.09?3.:0.;vSeed=fract(aPosition.x*.17);vec4 clip=uVP*vec4(aPosition,1.);gl_Position=clip;gl_PointSize=clamp(aData.y*uPixelScale/max(.1,clip.w),1.,150.);}`;
 
 /** Line 2633: refracted seabed, drawn into the opaque buffer with its real depth. */
 export const floorFS = COMMON + OPTICS + /* glsl */`

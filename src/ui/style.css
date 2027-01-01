@@ -220,3 +220,5 @@ small{font-size:13px}.fine{font-size:14px;color:var(--soft)}.empty{padding:14px 
 .hud.surf.on~.touch .t-pause{left:auto;right:max(12px,env(safe-area-inset-right));top:62px;transform:none}
 
 .break.ahead{opacity:.82}.break em{display:block;font-style:normal;font-size:11px;font-weight:700;color:#b4541a;margin-top:2px}
+/* watching a ride again: only the caption */
+.hud.surf.replay{visibility:hidden}.hud.surf.replay .sh-tip{visibility:visible}
